@@ -17,7 +17,29 @@ export type BookingStatus =
   | 'declined'      // Provider declined (backend canonical term)
   | 'disputed';     // Dispute raised by either party
 
-export type PaymentStatus = 'unpaid' | 'held' | 'released' | 'refunded';
+// Backend enum (canonical since mid-2026): unpaid | paid | refunded |
+// partially_refunded. Older backend builds used pending/held/released.
+// Keep both worlds in the union — transformBooking() collapses the legacy
+// names onto canonical ones, and stale 'held'/'released' values from an
+// older deployment must not crash typed reads.
+export type PaymentStatus =
+  | 'unpaid'
+  | 'paid'
+  | 'held'        // legacy — mapped to 'paid'
+  | 'released'    // legacy — mapped to 'paid'
+  | 'refunded'
+  | 'partially_refunded';
+
+// One row of GET /bookings/:id/history — backend BookingStatusHistoryDto
+export interface BookingStatusHistoryEntry {
+  id: string;
+  bookingId: string;
+  status: BookingStatus;
+  changedBy: string;
+  changedByRole: string; // 'client' | 'provider' | 'admin'
+  notes?: string | null;
+  createdAt: string;
+}
 
 // A single time slot offered by a provider
 export interface TimeSlot {
@@ -54,6 +76,19 @@ export interface Booking {
   address: string;          // Where service will be delivered
   createdAt: string;
   updatedAt: string;
+
+  // Optional fields from the richer backend BookingDto — present in raw
+  // payloads (transformBooking spreads them) but not every screen reads them.
+  quotedPrice?: number | null;
+  pricingType?: string;
+  isRemote?: boolean;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  cancelledAt?: string | null;
+  cancellationReason?: string | null;
+  cancellationBy?: 'client' | 'provider' | 'admin' | null;
+  clientNotes?: string | null;
+  providerNotes?: string | null;
 }
 
 // What the client sends to CREATE a booking

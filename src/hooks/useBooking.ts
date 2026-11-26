@@ -68,3 +68,30 @@ export function useCancelBooking() {
     },
   });
 }
+
+// Raise a dispute — client, when status is accepted or in_progress
+export function useDisputeBooking() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (bookingId: string) => bookingService.disputeBooking(bookingId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: BOOKING_KEYS.all });
+    },
+  });
+}
+
+// Status-change timeline for one booking. History only grows and is rarely
+// worth refetching: mark it fresh for the session. A 404 (pre-dispute-era
+// backend) or any failure resolves to an empty list — the detail screen
+// simply hides the timeline section.
+export function useBookingHistory(bookingId: string | undefined) {
+  return useQuery({
+    queryKey: [...BOOKING_KEYS.detail(bookingId ?? ''), 'history'],
+    queryFn: () => bookingService.getBookingHistory(bookingId!),
+    enabled: !!bookingId,
+    staleTime: Infinity,
+    retry: false,
+    placeholderData: [] as Awaited<ReturnType<typeof bookingService.getBookingHistory>>,
+  });
+}

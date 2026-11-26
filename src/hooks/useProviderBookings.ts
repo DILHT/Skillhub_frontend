@@ -76,3 +76,15 @@ export function useCompleteBooking() {
     },
   });
 }
+
+// pending/accepted → cancelled (provider-initiated)
+export function useProviderCancelBooking() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      providerService.providerCancelBooking(id, { reason }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: KEYS.all });
+    },
+  });
+}

@@ -9,7 +9,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { ProviderStackParamList } from '@/navigation/AppNavigator';
-import { useIncomingBookings, useAcceptBooking, useDeclineBooking, useStartBooking, useCompleteBooking } from '@/hooks/useProviderBookings';
+import { useIncomingBookings, useAcceptBooking, useDeclineBooking, useStartBooking, useCompleteBooking, useProviderCancelBooking } from '@/hooks/useProviderBookings';
 import { getProviderActions } from '@/service/providerService';
 import { StatusBadge } from '@/components/booking/StatusBadge';
 import {
@@ -43,12 +43,14 @@ export default function ProviderBookingDetailScreen() {
   const declineMutation = useDeclineBooking();
   const startMutation   = useStartBooking();
   const completeMutation = useCompleteBooking();
+  const cancelMutation   = useProviderCancelBooking();
 
   const isMutating =
     acceptMutation.isPending  ||
     declineMutation.isPending ||
     startMutation.isPending   ||
-    completeMutation.isPending;
+    completeMutation.isPending ||
+    cancelMutation.isPending;
 
   const guardOffline = (): boolean => {
     if (!isOnline) {
@@ -134,6 +136,34 @@ export default function ProviderBookingDetailScreen() {
         },
       },
     ]);
+  };
+
+  const handleProviderCancel = () => {
+    if (guardOffline()) return;
+    // Backend requires a non-empty reason (max 500 chars). RN Alerts have no
+    // text input, so send the default reason; the client sees it on their
+    // booking until proper reason-entry UI is added.
+    Alert.alert(
+      'Cancel Booking',
+      'Cancel this booking? The client will be notified. A default reason will be recorded.',
+      [
+        { text: 'Keep Booking', style: 'cancel' },
+        {
+          text: 'Cancel Booking',
+          style: 'destructive',
+          onPress: () => {
+            haptics.impact();
+            cancelMutation.mutate(
+              { id: bookingId, reason: 'Cancelled by provider' },
+              {
+                onSuccess: () => { haptics.success(); navigation.goBack(); },
+                onError:   () => haptics.error(),
+              }
+            );
+          },
+        },
+      ],
+    );
   };
 
   if (isLoading) {
@@ -294,6 +324,15 @@ export default function ProviderBookingDetailScreen() {
                   variant="primary"
                   size="md"
                   onPress={handleComplete}
+                  style={{ flex: 1 }}
+                />
+              )}
+              {actions.includes('provider-cancel') && (
+                <Button
+                  label="Cancel"
+                  variant="danger"
+                  size="md"
+                  onPress={handleProviderCancel}
                   style={{ flex: 1 }}
                 />
               )}

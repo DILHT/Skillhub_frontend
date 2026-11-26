@@ -174,8 +174,8 @@ export interface UpdateProfilePayload {
 
 // Valid provider actions per booking status — UI enforces this
 export const PROVIDER_ACTIONS: Record<ProviderBookingStatus, readonly string[]> = {
-  pending:     ['accept', 'decline'],
-  accepted:    ['start'],
+  pending:     ['accept', 'decline', 'provider-cancel'],
+  accepted:    ['start', 'provider-cancel'],
   in_progress: ['complete'],
   declined:    [],
   completed:   [],
@@ -293,6 +293,19 @@ export const providerService = {
     data?: { providerNotes?: string }
   ): Promise<ProviderBookingDto> => {
     const response = await apiClient.patch(`/bookings/${id}/complete`, data ?? {});
+    return transformProviderBooking(response.data);
+  },
+
+  // PATCH /bookings/:id/provider-cancel — provider cancels while
+  // pending or accepted. Backend requires a non-empty reason (max 500).
+  providerCancelBooking: async (
+    id: string,
+    data: { reason: string }
+  ): Promise<ProviderBookingDto> => {
+    const response = await apiClient.patch(
+      `/bookings/${id}/provider-cancel`,
+      data,
+    );
     return transformProviderBooking(response.data);
   },
 

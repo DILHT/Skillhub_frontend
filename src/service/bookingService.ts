@@ -9,6 +9,7 @@ import { apiClient } from './api';
 import {
   Booking,
   BookingStatus,
+  BookingStatusHistoryEntry,
   CreateBookingRequest,
   PaymentStatus,
 } from '../types/booking.types';
@@ -34,9 +35,13 @@ function normalizeStatus(raw: unknown): BookingStatus {
 
 function normalizePaymentStatus(raw: unknown): PaymentStatus {
   const value = String(raw ?? 'unpaid').toLowerCase();
-  // 'pending' is what the backend sends for "no money moved yet"; the UI
-  // union calls that 'unpaid'.
+  // Canonical backend values: unpaid | paid | refunded | partially_refunded.
+  // 'pending' (older builds) = no money moved yet → 'unpaid'.
+  // 'held' / 'released' (older builds) = money in / out of escrow → 'paid'.
+  // Unknown values pass through so nothing silently claims payment state it
+  // doesn't have — the UI renders them with a humanised label.
   if (value === 'pending') return 'unpaid';
+  if (value === 'held' || value === 'released') return 'paid';
   return value as PaymentStatus;
 }
 
@@ -176,13 +181,16 @@ export const bookingService = {
       return newBooking;
     }
     // Backend expects scheduledAt as a combined ISO datetime
+    const address = data.address?.trim() ?? '';
     const scheduledAt = `${data.scheduledDate}T${data.scheduledTime}:00.000Z`;
     const response = await apiClient.post('/bookings', {
       serviceId: data.serviceId,
       scheduledAt,
-       clientNotes: data.notes,   // backend field is clientNotes, not notes
-    address: data.address,
-    isRemote: false,
+      clientNotes: data.notes,   // backend field is clientNotes, not notes
+      address: address || undefined,
+      // Remote only when the client gave no address. The booking form
+      // currently requires an address, so in practice this is false.
+      isRemote: address === '',
     });
     return transformBooking(response.data);
   },
@@ -197,8 +205,22 @@ export const bookingService = {
     }
     const response = await apiClient.patch(`/bookings/${id}/cancel`, {
       reason: 'Cancelled by client',
-        });
-        
-      return transformBooking(response.data);
-      },
+    });
+    return transformBooking(response.data);
+  },
+
+  // PATCH /bookings/:id/dispute — Raise a dispute (client).
+  // Allowed by the backend when status is accepted or in_progress.
+  disputeBooking: async (id: string): Promise<Booking> => {
+    const response = await apiClient.patch(`/bookings/${id}/dispute`);
+    return transformBooking(response.data);
+  },
+
+  // GET /bookings/:id/history — status change timeline (participant only).
+  // Backend returns a plain array of BookingStatusHistoryDto.
+  getBookingHistory: async (id: string): Promise<BookingStatusHistoryEntry[]> => {
+    const response = await apiClient.get(`/bookings/${id}/history`);
+    const data = response.data as any;
+    return Array.isArray(data) ? data : [];
+  },
 };
