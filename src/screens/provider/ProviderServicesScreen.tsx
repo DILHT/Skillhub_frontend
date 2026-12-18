@@ -32,7 +32,7 @@ import { ProviderStackParamList } from '@/navigation/AppNavigator';
 type NavProp = NativeStackNavigationProp<ProviderStackParamList, 'ProviderServices'>;
 
 function formatPrice(s: ProviderServiceDto): string {
-  const c = s.currency ?? 'MWK';
+  const c = s.currency ?? 'NGN';
   if (s.pricingType === 'negotiable') return 'Negotiable';
   if (s.basePrice == null) return s.pricingType.replace('_', ' ');
   const n = s.basePrice.toLocaleString();
@@ -121,10 +121,7 @@ export default function ProviderServicesScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <StatusBar
-        barStyle={isDark ? 'light-content' : 'dark-content'}
-        backgroundColor={COLORS.background}
-      />
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
       <ScreenHeader title="My Services" onBack={() => navigation.goBack()} />
 
       {services.length === 0 ? (
@@ -145,7 +142,7 @@ export default function ProviderServicesScreen() {
           refreshControl={
             <RefreshControl
               refreshing={isFetching && !isLoading}
-              onRefresh={refetch}
+              onRefresh={() => { void refetch(); }}
               tintColor={COLORS.primary}
               colors={[COLORS.primary]}
             />

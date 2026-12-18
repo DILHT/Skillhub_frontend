@@ -157,7 +157,7 @@ export default function ProviderAvailabilityScreen() {
   if (!hasProfile) {
     return (
       <SafeAreaView style={styles.safe} edges={['top']}>
-        <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={COLORS.background} />
+        <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
         <ScreenHeader title="Create Provider Profile" onBack={() => navigation.goBack()} />
         <KeyboardAvoidingView
           style={styles.flex}
@@ -190,7 +190,7 @@ export default function ProviderAvailabilityScreen() {
             )}
             <Button
               label="Create Profile"
-              onPress={handleSubmit(onSubmit)}
+              onPress={() => { handleSubmit(onSubmit)(); }}
               isLoading={isBusy}
               fullWidth
               size="lg"
@@ -207,7 +207,7 @@ export default function ProviderAvailabilityScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={COLORS.background} />
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
       <ScreenHeader title="Profile & Availability" onBack={() => navigation.goBack()} />
 
       <KeyboardAvoidingView
@@ -362,7 +362,7 @@ export default function ProviderAvailabilityScreen() {
                   label="Save Changes"
                   variant="primary"
                   size="md"
-                  onPress={handleSubmit(onSubmit)}
+                  onPress={() => { handleSubmit(onSubmit)(); }}
                   isLoading={isBusy}
                   style={{ flex: 1 }}
                 />

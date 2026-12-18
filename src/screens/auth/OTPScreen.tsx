@@ -6,7 +6,7 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import {
-  View, Text, TextInput, TouchableOpacity,
+  View, Text, TextInput, TextInputInstance, TouchableOpacity,
   StyleSheet, KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -21,6 +21,7 @@ import { useAppTheme } from '@/context/ThemeContext';
 import { AppColors } from '@/constants/theme';
 import { SPACING } from '@/constants/spacing';
 import { TYPOGRAPHY } from '@/constants/typography';
+import { formatPhoneDisplay } from '@/utils/phone';
 
 type RouteParams = {
   OTP: {
@@ -28,6 +29,7 @@ type RouteParams = {
     firstName?: string;
     lastName?: string;
     canResendImmediately?: boolean;
+    phone?: string;
   };
 };
 
@@ -43,14 +45,19 @@ export default function OTPScreen() {
     firstName = '',
     lastName = '',
     canResendImmediately = false,
+    phone,
   } = route.params;
+
+  // Phone accounts verify over SMS; email accounts over email. The verify
+  // call is identical (keyed by the backend identity in `email`).
+  const isPhoneMode = Boolean(phone);
 
   const [otp, setOtp] = useState('');
   const [countdown, setCountdown] = useState(canResendImmediately ? 0 : RESEND_COUNTDOWN);
   const [isResending, setIsResending] = useState(false);
   const [resendMessage, setResendMessage] = useState('');
   const [isResendError, setIsResendError] = useState(false);
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<TextInputInstance | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const { verifyOTP, isVerifying, verifyError } = useAuth();
@@ -87,8 +94,12 @@ export default function OTPScreen() {
     setResendMessage('');
     setIsResendError(false);
     try {
-      await authService.resendOTP(email);
-      setResendMessage('A new code has been sent to your email.');
+      await (phone
+        ? authService.resendPhoneOTP(phone)
+        : authService.resendOTP(email));
+      setResendMessage(
+        phone ? 'A new code has been sent by SMS.' : 'A new code has been sent to your email.'
+      );
       startCountdown();
     } catch (e: any) {
       setResendMessage(e?.message ?? 'Failed to resend. Please try again.');
@@ -114,13 +125,21 @@ export default function OTPScreen() {
           </TouchableOpacity>
 
           <View style={styles.iconCircle}>
-            <Ionicons name="mail-outline" size={36} color={COLORS.primary} />
+            <Ionicons
+              name={isPhoneMode ? 'phone-portrait-outline' : 'mail-outline'}
+              size={36}
+              color={COLORS.primary}
+            />
           </View>
 
-          <Text style={styles.title}>Check your email</Text>
+          <Text style={styles.title}>
+            {isPhoneMode ? 'Check your messages' : 'Check your email'}
+          </Text>
           <Text style={styles.subtitle}>
             We sent a 6-digit code to{'\n'}
-            <Text style={styles.email}>{email}</Text>
+            <Text style={styles.email}>
+              {phone ? formatPhoneDisplay(phone) : email}
+            </Text>
           </Text>
 
           <TextInput
@@ -134,6 +153,8 @@ export default function OTPScreen() {
             placeholderTextColor={COLORS.textTertiary}
             cursorColor={COLORS.primary}
             selectionColor={COLORS.primary}
+            textContentType="oneTimeCode"
+            autoComplete="sms-otp"
           />
 
           {verifyError && (

@@ -3,7 +3,7 @@
 // =============================================================================
 //
 // THE MOST REUSED COMPONENT IN THE ENTIRE APP.
-// Appears in: HomeScreen, SearchScreen, CategoryScreen, ProviderProfile.
+// Appears in: HomeScreen, SearchScreen, ProviderProfile.
 //
 // TWO VARIANTS:
 //   • 'vertical'   — full card with image (default, used in vertical scroll lists)
@@ -50,17 +50,19 @@ interface ServiceCardProps {
 
 // ── PRICE FORMATTER ───────────────────────────────────────────────────────────
 //
-// Formats price for display: 5000 MWK → "MWK 5,000"
+// Formats price for display: 5000 NGN → "NGN 5,000"
 // Handles 'negotiable' case: returns "Negotiable"
 // This logic belongs in formatters.ts, but included here for clarity
 
 function formatPrice(price: number, currency: string, unit: Service['priceUnit']): string {
   if (unit === 'negotiable') return 'Negotiable';
 
-  const formatted = new Intl.NumberFormat('en-MW', {
+  const formatted = new Intl.NumberFormat('en-NG', {
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
   }).format(price);
+
+  if (unit === 'starting_from') return `From ${currency} ${formatted}`;
 
   const unitLabel = unit === 'hour' ? '/hr' : unit === 'day' ? '/day' : '';
   return `${currency} ${formatted}${unitLabel}`;
@@ -106,6 +108,15 @@ const VerticalCard: React.FC<{ service: Service; onPress: () => void }> = ({
   const { colors: COLORS, isDark, cardStyle } = useAppTheme();
   const cardStyles = makeStyles(COLORS, isDark);
 
+  // Neutral fallback when the backend hasn't given us the provider's name
+  const providerDisplay = (() => {
+    const name = [service.provider.firstName, service.provider.lastName]
+      .map((p) => (p ?? '').trim())
+      .filter(Boolean)
+      .join(' ');
+    return { name: name || 'Service provider' };
+  })();
+
   return (
     <PressableCard style={[cardStyles.verticalContainer, cardStyle]} onPress={onPress}>
       {/* IMAGE SECTION */}
@@ -139,16 +150,20 @@ const VerticalCard: React.FC<{ service: Service; onPress: () => void }> = ({
         <View style={cardStyles.providerRow}>
           <Avatar
             uri={service.provider.avatar}
-            name={`${service.provider.firstName} ${service.provider.lastName}`}
+            name={providerDisplay.name}
             size="xs"
             showVerifiedBadge={service.provider.isVerified}
           />
-          <Text style={cardStyles.providerName} numberOfLines={1}>
-            {service.provider.firstName} {service.provider.lastName}
-          </Text>
-          <Text style={cardStyles.location} numberOfLines={1}>
-            · {service.provider.location}
-          </Text>
+          {providerDisplay.name ? (
+            <Text style={cardStyles.providerName} numberOfLines={1}>
+              {providerDisplay.name}
+            </Text>
+          ) : null}
+          {service.provider.location ? (
+            <Text style={cardStyles.location} numberOfLines={1}>
+              · {service.provider.location}
+            </Text>
+          ) : null}
         </View>
 
         <Text style={cardStyles.title} numberOfLines={2}>

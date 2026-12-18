@@ -18,7 +18,7 @@ interface BookingCardProps {
 }
 
 function formatCurrency(amount: number, currency: string): string {
-  return `${currency} ${new Intl.NumberFormat('en-MW').format(amount)}`;
+  return `${currency} ${new Intl.NumberFormat('en-NG').format(amount)}`;
 }
 
 export const BookingCard: React.FC<BookingCardProps> = ({ booking, onPress }) => {

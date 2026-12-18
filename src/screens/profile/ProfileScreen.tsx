@@ -1,6 +1,6 @@
 // PLACE AT: src/screens/profile/ProfileScreen.tsx
 
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -9,6 +9,7 @@ import type { ProfileStackParamList } from '@/navigation/AppNavigator';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuthStore } from '@/store/authStore';
 import { useAuth } from '@/hooks/useAuth';
+import { authService } from '@/service/authService';
 import {
   Avatar, Button, Card, ListRow, ScreenHeader, SectionHeader,
 } from '@/components/common';
@@ -26,11 +27,29 @@ export default function ProfileScreen() {
   const activeMode = useAuthStore((s) => s.activeMode);
   const setActiveMode = useAuthStore((s) => s.setActiveMode);
   const { logout } = useAuth();
+  // Resend the verification email — POST /auth/register/resend-otp
+  const [isResending, setIsResending] = useState(false);
+
+  const handleResendVerification = async () => {
+    if (!user?.email) return;
+    setIsResending(true);
+    try {
+      await authService.resendOTP(user.email);
+      Alert.alert('Code Sent', 'Check your inbox for a new verification code.');
+    } catch (e: any) {
+      Alert.alert(
+        "Couldn't resend",
+        e?.message ?? 'Please try again in a moment — resends are limited to avoid abuse.'
+      );
+    } finally {
+      setIsResending(false);
+    }
+  };
 
   const displayName = user?.fullName
     ?? (user?.firstName && user?.lastName ? `${user.firstName} ${user.lastName}` : null)
     ?? user?.email
-    ?? 'SkillHub User';
+    ?? 'NEARBY User';
 
   const role = user?.role === 'provider' ? 'Service Provider'
     : user?.role === 'both' ? 'Client & Provider'
@@ -67,18 +86,19 @@ export default function ProfileScreen() {
 
         {/* VERIFICATION STATUS */}
         {!user?.isVerified && (
-          <TouchableOpacity style={styles.verifyBanner}
-          onPress={() => Alert.alert(
-            'Verify Your Email',
-            'We will send a verification link to your email address.',
-            [
-              { text: 'Cancel', style: 'cancel' },
-              { text: 'Send', onPress: () => {/* triggers when email backend ready */} },
-            ]
-          )}
+          <TouchableOpacity
+            style={styles.verifyBanner}
+            disabled={isResending}
+            onPress={handleResendVerification}
           >
-            <Ionicons name="alert-circle-outline" size={20} color={COLORS.warningText} />
-            <Text style={styles.verifyText}>Verify your email to unlock all features</Text>
+            <Ionicons
+              name={isResending ? 'sync-outline' : 'alert-circle-outline'}
+              size={20}
+              color={COLORS.warningText}
+            />
+            <Text style={styles.verifyText}>
+              {isResending ? 'Sending code…' : 'Tap to resend your verification code'}
+            </Text>
             <Ionicons name="chevron-forward" size={16} color={COLORS.warningText} />
           </TouchableOpacity>
         )}
@@ -144,17 +164,17 @@ export default function ProfileScreen() {
             <ListRow
               icon="help-circle-outline"
               label="Help Center"
-              onPress={() => Alert.alert('Help Center', 'For support, contact us at support@skillhub.mw')}
+              onPress={() => Alert.alert('Help Center', 'For support during this release, reach NEARBY support through our official channels — response times vary.')}
             />
             <ListRow
               icon="document-text-outline"
               label="Terms of Service"
-              onPress={() => Alert.alert('Terms of Service', 'Please visit skillhub.mw/terms to read our full terms of service.')}
+              onPress={() => navigation.navigate('Terms')}
             />
             <ListRow
               icon="lock-closed-outline"
               label="Privacy Policy"
-              onPress={() => Alert.alert('Privacy Policy', 'Please visit skillhub.mw/privacy to read our privacy policy.')}
+              onPress={() => Alert.alert('Privacy Policy', 'How NEARBY handles your data is covered in the Terms (see section 17). The standalone policy document will be published with our official website.')}
             />
           </Card>
         </View>

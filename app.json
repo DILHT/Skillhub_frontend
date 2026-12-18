@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "SkillHub",
+    "name": "NEARBY",
     "slug": "SkillHub",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -20,7 +20,6 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#ffffff"
       },
-      "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
       "package": "com.dilht11.SkillHub"
     },
@@ -33,7 +32,9 @@
       }
     },
     "plugins": [
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      "expo-status-bar",
+      "expo-font"
     ]
   }
 }

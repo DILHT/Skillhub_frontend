@@ -46,6 +46,10 @@ import { View, ActivityIndicator } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuthStore } from '../store/authStore';
 import { authService } from '../service/authService';
+import { useCallStore } from '../store/callStore';
+import { useIncomingCallWatcher } from '../hooks/useIncomingCallWatcher';
+import ActiveCallScreen from '../screens/calls/ActiveCallScreen';
+import { ensureAndroidNotificationChannel, registerPushTokenIfPossible } from '../utils/pushToken';
 import AuthNavigator from './AuthNavigator';
 import AppNavigator from './AppNavigator';
 import OnboardingScreen from '../screens/onboarding/OnboardingScreen';
@@ -55,6 +59,7 @@ export default function RootNavigator() {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const isHydrated = useAuthStore((state) => state.isHydrated);
   const logout = useAuthStore((state) => state.logout);
+  const activeCallSession = useCallStore((s) => s.session);
   const [isValidating, setIsValidating] = useState(false);
   const [hasSeenOnboarding, setHasSeenOnboarding] = useState<boolean | null>(null);
 
@@ -90,8 +95,15 @@ export default function RootNavigator() {
         logout();
         setIsValidating(false);
       });
-  }, [isHydrated]);
 
+    // Push channels + device token registration — silent best-effort
+    ensureAndroidNotificationChannel().then(() => registerPushTokenIfPossible());
+  }, [isHydrated, isAuthenticated]);
+
+  // Incoming-call polling (only when signed in)
+  useIncomingCallWatcher();
+
+  // Wait for hydration / token validation / onboarding-flag read
   if (!isHydrated || isValidating || hasSeenOnboarding === null) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: COLORS.background }}>
@@ -104,5 +116,11 @@ export default function RootNavigator() {
     return <OnboardingScreen onDone={() => setHasSeenOnboarding(true)} />;
   }
 
-  return isAuthenticated ? <AppNavigator /> : <AuthNavigator />;
+  return (
+    <View style={{ flex: 1 }}>
+      {isAuthenticated ? <AppNavigator /> : <AuthNavigator />}
+      {/* Full-screen call overlay — sits above everything while a call is live */}
+      {activeCallSession ? <ActiveCallScreen /> : null}
+    </View>
+  );
 }

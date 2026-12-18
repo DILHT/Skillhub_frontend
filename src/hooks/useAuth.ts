@@ -2,7 +2,7 @@
 // Auth mutations are not retried because registration/verification are not idempotent.
 
 import { useMutation } from '@tanstack/react-query';
-import { authService } from '../service/authService';
+import { authService, phoneToIdentifier } from '../service/authService';
 import { socketService } from '../service/socketService';
 import { useAuthStore } from '../store/authStore';
 import { storage } from '../utils/storage';
@@ -24,8 +24,8 @@ function buildUserFromAuthResponse(authUser: any): User {
     fullName: authUser?.fullName,
     firstName: authUser?.firstName,
     lastName: authUser?.lastName,
-    profilePicture: authUser?.profilePicture ?? null,
-    avatar: authUser?.profilePicture ?? null,
+    profilePicture: authUser?.profilePicture ?? authUser?.avatarUrl ?? null,
+    avatar: authUser?.profilePicture ?? authUser?.avatarUrl ?? null,
     role: normalizeUserRole(authUser?.role),
     emailVerified: authUser?.emailVerified,
     phoneVerified: authUser?.phoneVerified,
@@ -43,11 +43,15 @@ async function handleAuthSuccess(
 
   try {
     const fullProfile = await authService.getProfile();
+    // GET /auth/profile returns the image as `avatarUrl` (and the minimal
+    // token-response user as `profilePicture`) — keep both aliases fresh.
+    const nextAvatar = fullProfile.avatarUrl ?? fullProfile.profilePicture ?? null;
     user = {
       ...user,
       ...fullProfile,
       role: normalizeUserRole(fullProfile.role),
-      avatar: fullProfile.profilePicture ?? null,
+      profilePicture: nextAvatar,
+      avatar: nextAvatar,
       isVerified: fullProfile.emailVerified || fullProfile.phoneVerified,
     };
   } catch {
@@ -59,8 +63,8 @@ async function handleAuthSuccess(
 }
 
 interface UseAuthOptions {
-  onRegisterSuccess?: (email: string, firstName: string, lastName: string) => void;
-  onEmailNotVerified?: (email: string) => void;
+  onRegisterSuccess?: (email: string, firstName: string, lastName: string, phone?: string) => void;
+  onEmailNotVerified?: (email: string, phone?: string) => void;
 }
 
 function maskEmail(email?: string) {
@@ -68,6 +72,11 @@ function maskEmail(email?: string) {
   const [name, domain] = email.split('@');
   if (!domain) return email;
   return `${name.slice(0, 2)}***@${domain}`;
+}
+
+function maskPhone(phone?: string) {
+  if (!phone) return undefined;
+  return `${phone.slice(0, 4)}***${phone.slice(-3)}`;
 }
 
 function getErrorDetails(error: unknown) {
@@ -93,11 +102,18 @@ export function useAuth(options: UseAuthOptions = {}) {
   const { setUser, logout: clearStore } = useAuthStore();
 
   const loginMutation = useMutation({
-    mutationFn: (data: { email: string; password: string }) =>
-      authService.login(data),
+    mutationFn: (data: { email?: string; phone?: string; password: string }) =>
+      // Phone accounts resolve internally to the backend identity; email
+      // accounts go through the classic email path.
+      data.phone
+        ? authService.loginByPhone({ phone: data.phone, password: data.password })
+        : authService.login({ email: data.email!, password: data.password }),
     retry: false,
     onMutate: (variables) => {
-      logAuthEvent('login:start', { email: maskEmail(variables.email) });
+      logAuthEvent('login:start', {
+        email: maskEmail(variables.email),
+        phone: maskPhone(variables.phone),
+      });
     },
     onSuccess: async (data) => {
       logAuthEvent('login:success', { hasAccessToken: Boolean(data.accessToken) });
@@ -106,10 +122,16 @@ export function useAuth(options: UseAuthOptions = {}) {
     onError: (error, variables) => {
       logAuthError('login:error', error);
       const err = error as any;
-      // 403 means account exists but email not yet verified — take user to OTP screen
+      // 403 means the account exists but its OTP isn't verified yet — take
+      // the user to the OTP screen keyed on their contact method.
       if (err?.status === 403 && options.onEmailNotVerified) {
-        logAuthEvent('login:redirect-to-verify', { email: maskEmail(variables.email) });
-        options.onEmailNotVerified(variables.email);
+        if (variables.phone) {
+          logAuthEvent('login:redirect-to-verify', { phone: maskPhone(variables.phone) });
+          options.onEmailNotVerified(phoneToIdentifier(variables.phone), variables.phone);
+        } else {
+          logAuthEvent('login:redirect-to-verify', { email: maskEmail(variables.email) });
+          options.onEmailNotVerified(variables.email!);
+        }
       }
     },
   });
@@ -142,6 +164,49 @@ export function useAuth(options: UseAuthOptions = {}) {
       if (err?.status === 409 && options.onRegisterSuccess) {
         logAuthEvent('register:already-exists-redirect-otp', { email: maskEmail(variables.email) });
         options.onRegisterSuccess(variables.email, variables.firstName, variables.lastName);
+      }
+    },
+  });
+
+  // Phone-first registration — same two-step path: the backend sends the
+  // OTP; the OTP screen verifies against the backend's phone identity.
+  const registerPhoneMutation = useMutation({
+    mutationFn: (data: {
+      phone: string;
+      password: string;
+      firstName: string;
+      lastName: string;
+      role: 'client' | 'provider';
+    }) => authService.registerByPhone(data),
+    retry: false,
+    onMutate: (variables) => {
+      logAuthEvent('register-phone:start', {
+        phone: maskPhone(variables.phone),
+        role: variables.role,
+      });
+    },
+    onSuccess: (_data, variables) => {
+      logAuthEvent('register-phone:otp-sent', { phone: maskPhone(variables.phone) });
+      options.onRegisterSuccess?.(
+        phoneToIdentifier(variables.phone),
+        variables.firstName,
+        variables.lastName,
+        variables.phone
+      );
+    },
+    onError: (error, variables) => {
+      logAuthError('register-phone:error', error);
+      const err = error as any;
+      // Same 409 recovery as email registration: the account + OTP exist
+      // but the response was lost — forward to OTP verification.
+      if (err?.status === 409 && options.onRegisterSuccess) {
+        logAuthEvent('register-phone:already-exists-redirect-otp', { phone: maskPhone(variables.phone) });
+        options.onRegisterSuccess(
+          phoneToIdentifier(variables.phone),
+          variables.firstName,
+          variables.lastName,
+          variables.phone
+        );
       }
     },
   });
@@ -186,6 +251,11 @@ export function useAuth(options: UseAuthOptions = {}) {
     isRegistering: registerStep1Mutation.isPending,
     registerError: registerStep1Mutation.error?.message,
     registerErrorStatus: (registerStep1Mutation.error as any)?.status as number | undefined,
+
+    registerPhone: registerPhoneMutation.mutate,
+    isRegisteringPhone: registerPhoneMutation.isPending,
+    registerPhoneError: registerPhoneMutation.error?.message,
+    registerPhoneErrorStatus: (registerPhoneMutation.error as any)?.status as number | undefined,
 
     verifyOTP: verifyOTPMutation.mutate,
     isVerifying: verifyOTPMutation.isPending,

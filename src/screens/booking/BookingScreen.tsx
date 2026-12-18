@@ -22,7 +22,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useBookingStore } from '@/store/bookingStore';
 import { useCreateBooking } from '@/hooks/useBooking';
 import { useIsOnline } from '@/hooks/useIsOnline';
-import { Button, Input, ScreenHeader } from '@/components/common';
+import { Button, Card, Input, ScreenHeader } from '@/components/common';
 import { useAppTheme } from '@/context/ThemeContext';
 import { AppColors } from '@/constants/theme';
 import { SPACING } from '@/constants/spacing';
@@ -86,7 +86,7 @@ export default function BookingScreen() {
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
 
-  const { control, handleSubmit, formState: { errors } } = useForm<BookingFormData>({
+  const { control, handleSubmit, formState: { errors }, watch } = useForm<BookingFormData>({
     resolver: zodResolver(bookingSchema),
     defaultValues: {
       durationHours: String(draft.durationHours || 1),
@@ -94,6 +94,19 @@ export default function BookingScreen() {
       notes: draft.notes,
     },
   });
+
+  // Live total shown BEFORE the user commits — totals only appearing after
+  // confirmation is how users get surprised. Hourly services multiply by the
+  // watched duration so the preview updates as they type.
+  const watchedDuration = watch('durationHours');
+  const durationForEstimate = Number(watchedDuration) || 1;
+  const estimate = (() => {
+    const s = draft.service;
+    if (!s || s.priceUnit === 'negotiable') return null;
+    if (s.priceUnit === 'hour') return s.price * durationForEstimate;
+    if (s.priceUnit === 'day') return s.price;
+    return s.price;
+  })();
 
   const onSubmit = (data: BookingFormData) => {
     setError('');
@@ -111,7 +124,12 @@ export default function BookingScreen() {
       return;
     }
 
-    const scheduledDate = dateValue.toISOString().split('T')[0];
+    // Local-calendar parts — toISOString().split('T')[0] shifts the date
+    // backwards for timezone offsets east of UTC (Nigeria is UTC+1), which
+    // turned "today" into "yesterday" and failed future-date validation.
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const scheduledDate =
+      `${dateValue.getFullYear()}-${pad(dateValue.getMonth() + 1)}-${pad(dateValue.getDate())}`;
     const scheduledTime = formatHHMM(timeValue);
 
     if (!isValidFutureDate(scheduledDate)) {
@@ -274,6 +292,29 @@ export default function BookingScreen() {
               )}
             />
 
+            {/* TOTAL PREVIEW — before the commit step */}
+            {estimate != null ? (
+              <Card gap={SPACING.xs}>
+                <View style={styles.totalRow}>
+                  <Text style={styles.totalLabel}>Estimated total</Text>
+                  <Text style={styles.totalValue}>
+                    {draft.service.currency} {estimate.toLocaleString()}
+                    {draft.service.priceUnit === 'hour' ? `  (${durationForEstimate} × ${draft.service.price.toLocaleString()}/hr)` : ''}
+                  </Text>
+                </View>
+                <Text style={styles.totalNote}>
+                  The provider confirms the final price when they accept
+                </Text>
+              </Card>
+            ) : (
+              <Card gap={SPACING.xs}>
+                <View style={styles.totalRow}>
+                  <Text style={styles.totalLabel}>Price</Text>
+                  <Text style={styles.totalValue}>Negotiable with provider</Text>
+                </View>
+              </Card>
+            )}
+
             {error !== '' && (
               <View style={styles.errorBox}>
                 <Text style={styles.validationErrorText}>{error}</Text>
@@ -290,7 +331,7 @@ export default function BookingScreen() {
 
             <Button
               label="Confirm Booking"
-              onPress={handleSubmit(onSubmit)}
+              onPress={() => { handleSubmit(onSubmit)(); }}
               isLoading={isPending}
               fullWidth
               size="lg"
@@ -397,4 +438,12 @@ const makeStyles = (COLORS: AppColors, _isDark: boolean) => StyleSheet.create({
   },
   errorContainer: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: SPACING.md },
   errorText: { fontSize: TYPOGRAPHY.fontSize.lg, color: COLORS.textPrimary },
+  totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  totalLabel: { fontSize: TYPOGRAPHY.fontSize.md, color: COLORS.textSecondary },
+  totalValue: {
+    fontSize: TYPOGRAPHY.fontSize.md,
+    fontFamily: TYPOGRAPHY.fontFamily.medium,
+    color: COLORS.textPrimary,
+  },
+  totalNote: { fontSize: TYPOGRAPHY.fontSize.xs, color: COLORS.textTertiary },
 });

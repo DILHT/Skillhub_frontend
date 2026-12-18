@@ -234,7 +234,7 @@ export default function HomeScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={COLORS.background} />
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
 
       <FlatList
         data={mainListLoading ? ([1, 2, 3] as any[]) : mainListData}
@@ -262,7 +262,7 @@ export default function HomeScreen() {
                 Try a different category or location
               </Text>
             </View>
-          ) : null
+          ) : undefined
         }
         refreshControl={
           <RefreshControl

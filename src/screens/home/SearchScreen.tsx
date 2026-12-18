@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   View,
   TextInput,
+  TextInputInstance,
   FlatList,
   TouchableOpacity,
   StyleSheet,
@@ -30,7 +31,7 @@ export default function SearchScreen() {
   const { colors: COLORS, isDark } = useAppTheme();
   const styles = makeStyles(COLORS, isDark);
   const navigation = useNavigation<NativeStackNavigationProp<HomeStackParamList, 'Search'>>();
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<TextInputInstance | null>(null);
   const [searchText, setSearchText] = useState('');
 
   // Only fires API call 400ms after user stops typing
@@ -127,7 +128,7 @@ export default function SearchScreen() {
               color={COLORS.primary}
               style={{ marginVertical: SPACING.lg }}
             />
-          ) : null
+          ) : undefined
         }
         ListEmptyComponent={
           !isLoading && debouncedSearch ? (
@@ -139,9 +140,9 @@ export default function SearchScreen() {
           ) : !debouncedSearch ? (
             <EmptyState
               icon="search"
-              title="Search for any service across Malawi"
+              title="Search for any service across Nigeria"
             />
-          ) : null
+          ) : undefined
         }
         onEndReached={handleEndReached}
         onEndReachedThreshold={0.5}

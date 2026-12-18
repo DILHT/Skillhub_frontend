@@ -1,6 +1,6 @@
 ﻿// src/screens/auth/LoginScreen.tsx
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -28,12 +28,15 @@ import { TYPOGRAPHY } from '@/constants/typography';
 import { useAuthStore } from '@/store/authStore';
 import { MOCK_CLIENT_USER, MOCK_PROVIDER_USER } from '@/mock/mockData';
 import { User } from '@/types/user.types';
+import { normalizePhone, formatPhoneDisplay } from '@/utils/phone';
+import { phoneToIdentifier } from '@/service/authService';
 
 const loginSchema = z.object({
-  email: z
+  // Contact is phone-first (Nigerian launch) with an email fallback —
+  // mode-specific validation happens in onSubmit.
+  contact: z
     .string()
-    .min(1, 'Email is required')
-    .email('Please enter a valid email'),
+    .min(1, 'Enter your phone number or email'),
   password: z
     .string()
     .min(1, 'Password is required')
@@ -60,8 +63,8 @@ export default function LoginScreen() {
   const devStyles = makeDevStyles(COLORS, isDark);
   const navigation = useNavigation<NativeStackNavigationProp<AuthStackParamList>>();
   const { login, isLoggingIn, loginError } = useAuth({
-    onEmailNotVerified: (email) => {
-      navigation.navigate('OTP', { email, canResendImmediately: true });
+    onEmailNotVerified: (email, phone) => {
+      navigation.navigate('OTP', { email, phone, canResendImmediately: true });
     },
   });
   const { setUser, logoutReason, clearLogoutReason } = useAuthStore();
@@ -90,15 +93,35 @@ export default function LoginScreen() {
     formState: { errors },
   } = useForm<LoginFormData>({
     resolver: zodResolver(loginSchema),
-    defaultValues: { email: '', password: '' },
+    defaultValues: { contact: '', password: '' },
   });
 
-  const currentEmail = watch('email').trim().toLowerCase();
+  // Phone-first input — phone numbers (or emails, via the toggle)
+  const [contactMode, setContactMode] = useState<'phone' | 'email'>('phone');
+  const [contactValidationError, setContactValidationError] = useState('');
+  const currentContact = watch('contact').trim();
   const showVerifyEmailAction = isEmailVerificationError(loginError);
   const isMockModeEnabled = process.env.EXPO_PUBLIC_USE_MOCK === 'true';
 
   const onSubmit = (data: LoginFormData) => {
-    login({ ...data, email: data.email.trim().toLowerCase() });
+    setContactValidationError('');
+    const contact = data.contact.trim();
+    if (contactMode === 'phone') {
+      const parsed = normalizePhone(contact);
+      if (!parsed) {
+        setContactValidationError(
+          'Enter a valid phone number — e.g. 0803 123 4567 (Nigeria) or 0991 234 567 (Malawi)'
+        );
+        return;
+      }
+      login({ phone: parsed.local11or10, password: data.password });
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.toLowerCase())) {
+      setContactValidationError('Enter a valid email address');
+      return;
+    }
+    login({ email: contact.toLowerCase(), password: data.password });
   };
 
   return (
@@ -130,25 +153,48 @@ export default function LoginScreen() {
           <View style={styles.form}>
             <Controller
               control={control}
-              name="email"
+              name="contact"
               render={({ field: { onChange, onBlur, value, ref } }) => (
                 <Input
                   ref={ref}
-                  label="Email address"
-                  placeholder="you@example.com"
-                  keyboardType="email-address"
+                  label={contactMode === 'phone' ? 'Phone number' : 'Email address'}
+                  placeholder={contactMode === 'phone' ? '0803… or 0991…' : 'you@example.com'}
+                  keyboardType={contactMode === 'phone' ? 'phone-pad' : 'email-address'}
                   autoCapitalize="none"
-                  autoComplete="email"
+                  autoComplete={contactMode === 'phone' ? 'tel' : 'email'}
                   returnKeyType="next"
                   value={value}
                   onChangeText={onChange}
                   onBlur={onBlur}
-                  error={errors.email?.message}
-                  leftIcon="mail-outline"
+                  error={errors.contact?.message || contactValidationError}
+                  leftIcon={contactMode === 'phone' ? 'call-outline' : 'mail-outline'}
                   isRequired
                 />
               )}
             />
+
+            {/* PHONE / EMAIL TOGGLE */}
+            <View style={styles.contactToggleRow}>
+              <TouchableOpacity
+                onPress={() => { setContactMode('phone'); setContactValidationError(''); }}
+                accessibilityRole="button"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Text style={[styles.contactToggleText, contactMode === 'phone' && styles.contactToggleActive]}>
+                  Use phone
+                </Text>
+              </TouchableOpacity>
+              <Text style={styles.contactToggleSep}>·</Text>
+              <TouchableOpacity
+                onPress={() => { setContactMode('email'); setContactValidationError(''); }}
+                accessibilityRole="button"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Text style={[styles.contactToggleText, contactMode === 'email' && styles.contactToggleActive]}>
+                  Use email
+                </Text>
+              </TouchableOpacity>
+            </View>
 
             <Controller
               control={control}
@@ -187,16 +233,24 @@ export default function LoginScreen() {
                   <TouchableOpacity
                     style={[
                       styles.verifyEmailAction,
-                      currentEmail === '' && styles.verifyEmailActionDisabled,
+                      currentContact === '' && styles.verifyEmailActionDisabled,
                     ]}
-                    disabled={currentEmail === ''}
-                    onPress={() => navigation.navigate('OTP', {
-                      email: currentEmail,
-                      canResendImmediately: true,
-                    })}
+                    disabled={currentContact === ''}
+                    onPress={() =>
+                      // Re-request the OTP for whatever contact was typed —
+                      // phones map to the backend identity, emails go direct
+                      navigation.navigate('OTP', {
+                        email:
+                          contactMode === 'phone'
+                            ? phoneToIdentifier(normalizePhone(currentContact)?.local11or10 ?? currentContact)
+                            : currentContact.toLowerCase(),
+                        phone: contactMode === 'phone' ? currentContact : undefined,
+                        canResendImmediately: true,
+                      })
+                    }
                   >
                     <Text style={styles.verifyEmailActionText}>
-                      {currentEmail === '' ? 'Enter email to verify' : 'Verify email'}
+                      {currentContact === '' ? 'Enter your contact to verify' : 'Verify contact'}
                     </Text>
                   </TouchableOpacity>
                 )}
@@ -205,7 +259,7 @@ export default function LoginScreen() {
 
             <Button
               label="Sign in"
-              onPress={handleSubmit(onSubmit)}
+              onPress={() => { handleSubmit(onSubmit)(); }}
               isLoading={isLoggingIn}
               fullWidth
               size="lg"
@@ -316,6 +370,22 @@ const makeStyles = (COLORS: AppColors, _isDark: boolean) => StyleSheet.create({
     fontFamily: TYPOGRAPHY.fontFamily.medium,
   },
   submitButton: { marginTop: SPACING.sm },
+  contactToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.sm,
+    paddingTop: SPACING.sm,
+  },
+  contactToggleText: {
+    fontSize: TYPOGRAPHY.fontSize.sm,
+    color: COLORS.textTertiary,
+  },
+  contactToggleActive: {
+    color: COLORS.primary,
+    fontFamily: TYPOGRAPHY.fontFamily.medium,
+  },
+  contactToggleSep: { color: COLORS.textTertiary },
   footer: {
     flexDirection: 'row',
     justifyContent: 'center',

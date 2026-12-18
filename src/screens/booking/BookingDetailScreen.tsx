@@ -1,6 +1,6 @@
 ﻿// PLACE AT: src/screens/booking/BookingDetailScreen.tsx
 
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, ScrollView, StyleSheet, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
@@ -11,6 +11,7 @@ import { StatusBadge } from '@/components/booking/StatusBadge';
 import { LoadingState } from '@/components/common/StateView';
 import { Avatar } from '@/components/common/Avatar';
 import { Button, Card, ScreenHeader, SectionHeader } from '@/components/common';
+import { PromptModal } from '@/components/common/PromptModal';
 import { BookingStackParamList } from '@/navigation/AppNavigator';
 import { useAppTheme } from '@/context/ThemeContext';
 import { AppColors } from '@/constants/theme';
@@ -48,22 +49,46 @@ export default function BookingDetailScreen() {
   // resolves to an empty list and the section below just doesn't render.
   const { data: history = [] } = useBookingHistory(bookingId);
   const isOnline = useIsOnline();
+  // Cancellation reason entry — the backend CancelBookingRequest requires a
+  // non-empty reason (max 500), and RN's Alert has no text field on Android.
+  const [showCancelPrompt, setShowCancelPrompt] = useState(false);
+
+  const reportError = (err: unknown) =>
+    Alert.alert(
+      'Something went wrong',
+      err instanceof Error ? err.message : 'Please try again in a moment.'
+    );
 
   const handleCancel = () => {
     if (!isOnline) {
       Alert.alert('No Connection', "You're offline. Please reconnect and try again.");
       return;
     }
-    Alert.alert('Cancel Booking', 'Are you sure you want to cancel this booking?', [
-      { text: 'Keep Booking', style: 'cancel' },
-      {
-        text: 'Cancel Booking', style: 'destructive',
-        onPress: () => {
-          haptics.impact();
-          cancelBooking(bookingId, { onSuccess: () => navigation.goBack() });
+    setShowCancelPrompt(true);
+  };
+
+  const handleDispute = () => {
+    if (!isOnline) {
+      Alert.alert('No Connection', "You're offline. Please reconnect and try again.");
+      return;
+    }
+    Alert.alert(
+      'Report a Problem',
+      'Flag this booking as disputed? An admin will review it.',
+      [
+        { text: 'Not Now', style: 'cancel' },
+        {
+          text: 'Report Problem', style: 'destructive',
+          onPress: () => {
+            haptics.impact();
+            disputeBooking(bookingId, {
+              onSuccess: () => navigation.goBack(),
+              onError: (err) => reportError(err),
+            })
+          },
         },
-      },
-    ]);
+      ],
+    );
   };
 
   if (isLoading || !booking) {
@@ -79,30 +104,10 @@ export default function BookingDetailScreen() {
   const canCancel = booking.status === 'pending' || booking.status === 'accepted';
   // Backend allows the client to raise a dispute while ACCEPTED or IN_PROGRESS.
   const canDispute = booking.status === 'accepted' || booking.status === 'in_progress';
-  const handleDispute = () => {
-    if (!isOnline) {
-      Alert.alert('No Connection', "You're offline. Please reconnect and try again.");
-      return;
-    }
-    Alert.alert(
-      'Report a Problem',
-      'Flag this booking as disputed? An admin will review it.',
-      [
-        { text: 'Not Now', style: 'cancel' },
-        {
-          text: 'Report Problem', style: 'destructive',
-          onPress: () => {
-            haptics.impact();
-            disputeBooking(bookingId, { onSuccess: () => navigation.goBack() });
-          },
-        },
-      ],
-    );
-  };
   const providerName =
     `${booking.provider?.firstName ?? ''} ${booking.provider?.lastName ?? ''}`.trim();
   const formattedDate = safeFormatDate(booking.scheduledDate, 'EEEE, d MMMM yyyy');
-  const formattedAmount = `${booking.currency} ${new Intl.NumberFormat('en-MW').format(booking.totalAmount)}`;
+  const formattedAmount = `${booking.currency} ${new Intl.NumberFormat('en-NG').format(booking.totalAmount)}`;
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
@@ -240,6 +245,30 @@ export default function BookingDetailScreen() {
           />
         )}
       </ScrollView>
+
+      <PromptModal
+        visible={showCancelPrompt}
+        title="Cancel Booking"
+        message="Tell the provider why you're cancelling — they'll see this reason."
+        placeholder="e.g. Schedule conflict"
+        multiline
+        maxLength={500}
+        required
+        confirmLabel="Cancel Booking"
+        destructive
+        onCancel={() => setShowCancelPrompt(false)}
+        onConfirm={(reason) => {
+          setShowCancelPrompt(false);
+          haptics.impact();
+          cancelBooking(
+            { bookingId, reason },
+            {
+              onSuccess: () => navigation.goBack(),
+              onError: (err) => reportError(err),
+            }
+          );
+        }}
+      />
     </SafeAreaView>
   );
 }

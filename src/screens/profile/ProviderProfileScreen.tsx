@@ -1,9 +1,9 @@
 ﻿// src/screens/home/ProviderProfileScreen.tsx
 
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View, Text, ScrollView,
-  StyleSheet, Image,
+  StyleSheet, Image, TouchableOpacity, ActivityIndicator, Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
@@ -23,6 +23,8 @@ import { AppColors } from '@/constants/theme';
 import { SPACING } from '@/constants/spacing';
 import { TYPOGRAPHY } from '@/constants/typography';
 import { transformService } from '@/service/serviceService';
+import { callService } from '@/service/callService';
+import { useCallStore } from '@/store/callStore';
 
 type RouteProps = RouteProp<HomeStackParamList, 'ProviderProfile'>;
 
@@ -63,6 +65,34 @@ export default function ProviderProfileScreen() {
 
   const rawServices = servicesData?.services ?? servicesData ?? [];
   const services = Array.isArray(rawServices) ? rawServices : [];
+  const [isCalling, setIsCalling] = useState(false);
+
+  // The NEARBY core action: start the in-app voice call. initiate() returns
+  // the Agora credentials; the full-screen overlay mounts from the root and
+  // handles everything from there.
+  const handleCall = async () => {
+    if (!provider) return;
+    setIsCalling(true);
+    try {
+      const { session, agoraToken } = await callService.initiate(provider.userId, 'voice');
+      useCallStore.getState().startCall({
+        session,
+        agora: agoraToken,
+        peer: {
+          id: provider.userId,
+          name: `${provider.user?.firstName ?? ''} ${provider.user?.lastName ?? ''}`.trim() || 'Provider',
+          avatar: provider.user?.avatarUrl ?? provider.avatarUrl ?? null,
+        },
+      });
+    } catch (e: any) {
+      Alert.alert(
+        "Couldn't start the call",
+        e?.message ?? 'Please try again in a moment.'
+      );
+    } finally {
+      setIsCalling(false);
+    }
+  };
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
@@ -119,6 +149,24 @@ export default function ProviderProfileScreen() {
                   <Text style={styles.availableText}>Available now</Text>
                 </View>
               )}
+
+              {/* CALL — the NEARBY product's primary connection action */}
+              <TouchableOpacity
+                style={styles.callBtn}
+                onPress={handleCall}
+                disabled={isCalling}
+                accessibilityRole="button"
+                accessibilityLabel="Call provider"
+              >
+                {isCalling ? (
+                  <ActivityIndicator color={COLORS.white} />
+                ) : (
+                  <>
+                    <Ionicons name="call" size={20} color={COLORS.white} />
+                    <Text style={styles.callBtnText}>Call</Text>
+                  </>
+                )}
+              </TouchableOpacity>
             </View>
 
             {/* ABOUT */}
@@ -176,6 +224,13 @@ const makeStyles = (COLORS: AppColors, _isDark: boolean) => StyleSheet.create({
   },
   availableDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: COLORS.success },
   availableText: { fontSize: TYPOGRAPHY.fontSize.sm, color: COLORS.successText, fontFamily: TYPOGRAPHY.fontFamily.medium },
+  callBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: SPACING.sm,
+    backgroundColor: COLORS.primary, borderRadius: 999,
+    paddingVertical: SPACING.md, paddingHorizontal: SPACING.xxl,
+    alignSelf: 'center', marginTop: SPACING.md, minWidth: 180, minHeight: 48,
+  },
+  callBtnText: { color: COLORS.white, fontSize: TYPOGRAPHY.fontSize.md, fontWeight: TYPOGRAPHY.fontWeight.semibold },
   section: { gap: SPACING.md },
   bio: { fontSize: TYPOGRAPHY.fontSize.md, color: COLORS.textSecondary, lineHeight: 24 },
   emptyText: { fontSize: TYPOGRAPHY.fontSize.sm, color: COLORS.textSecondary },

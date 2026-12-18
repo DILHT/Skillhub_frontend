@@ -35,6 +35,7 @@ export interface User {
   displayName?: string;
   profilePicture?: string | null; // backend field name
   avatar?: string | null;         // alias — set from profilePicture in authStore
+  avatarUrl?: string | null;      // GET/PUT /auth/profile field name (auth mapper)
   bio?: string;
   role: UserRole;
   emailVerified?: boolean;

@@ -3,8 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity,
-  StyleSheet, RefreshControl,
-  Alert, ActivityIndicator,
+  StyleSheet, RefreshControl, ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -28,7 +27,7 @@ import { ErrorState, ScreenHeader, SectionHeader } from '@/components/common';
 const BALANCE_HIDDEN_KEY = 'walletBalanceHidden';
 
 function formatAmount(amount: number, currency: string): string {
-  return `${currency} ${new Intl.NumberFormat('en-MW').format(amount)}`;
+  return `${currency} ${new Intl.NumberFormat('en-NG').format(amount)}`;
 }
 
 export default function WalletScreen() {
@@ -81,7 +80,7 @@ export default function WalletScreen() {
   }
 
   const recentTransactions = (transactions as Transaction[]).slice(0, 3);
-  const currency = balance?.currency ?? 'MWK';
+  const currency = balance?.currency ?? 'NGN';
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
@@ -158,13 +157,7 @@ export default function WalletScreen() {
 
             <TouchableOpacity
               style={styles.actionBtn}
-              onPress={() =>
-                Alert.alert(
-                  'Withdraw Funds',
-                  'Withdrawal to mobile money will be available once your account is verified. Please complete identity verification first.',
-                  [{ text: 'OK' }]
-                )
-              }
+              onPress={() => navigation.navigate('Withdraw')}
             >
               <View style={styles.actionIcon}>
                 <Ionicons name="arrow-up-outline" size={24} color={COLORS.primary} />
@@ -183,6 +176,25 @@ export default function WalletScreen() {
             </TouchableOpacity>
           </View>
         </View>
+
+        {/* TOP-UP & WITHDRAWAL REQUEST STATUS */}
+        <TouchableOpacity
+          style={[styles.section, styles.requestsCard]}
+          onPress={() => navigation.navigate('PaymentRequests')}
+          activeOpacity={0.7}
+        >
+          <View style={[
+            styles.txnIcon,
+            { backgroundColor: COLORS.primaryLight, marginRight: SPACING.md },
+          ]}>
+            <Ionicons name="swap-vertical-outline" size={20} color={COLORS.primary} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.txnDescription}>Top-up &amp; Withdrawal Requests</Text>
+            <Text style={styles.txnDate}>Track approvals and pending amounts</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={COLORS.textTertiary} />
+        </TouchableOpacity>
 
         {/* RECENT TRANSACTIONS */}
         <View style={styles.section}>
@@ -289,6 +301,17 @@ const makeStyles = (COLORS: AppColors, _isDark: boolean) => StyleSheet.create({
   },
   actionLabel: { fontSize: TYPOGRAPHY.fontSize.sm, color: COLORS.textSecondary },
   section: { padding: SPACING.screenPadding },
+  requestsCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: SPACING.screenPadding,
+    marginBottom: SPACING.md,
+    padding: SPACING.md,
+    backgroundColor: COLORS.surface,
+    borderRadius: SPACING.borderRadius.lg,
+    borderWidth: 1,
+    borderColor: COLORS.divider,
+  },
   transactionList: {
     backgroundColor: COLORS.surface,
     borderRadius: SPACING.borderRadius.lg,

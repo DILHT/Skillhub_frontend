@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity,
-  StyleSheet, KeyboardAvoidingView, Platform, Alert,Image
+  StyleSheet, KeyboardAvoidingView, Platform, Alert, Image
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -45,8 +45,11 @@ export default function EditProfileScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<ProfileStackParamList, 'EditProfile'>>();
   const user = useAuthStore((s) => s.user);
   const updateUser = useAuthStore((s) => s.updateUser);
-  const [avatar, setAvatar] = useState<PickedImage | null>(null);
-const currentAvatar = avatar?.uri ?? user?.avatar ?? user?.profilePicture ?? null;
+  // NEARBY credibility: profile photos upload for real now (POST /media/avatar
+  // → public URL → PUT /auth/profile {avatar}).
+  const [pendingAvatar, setPendingAvatar] = useState<PickedImage | null>(null);
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+  const currentAvatar = pendingAvatar?.uri ?? user?.avatar ?? user?.profilePicture ?? null;
 
   const { control, handleSubmit, formState: { errors, isDirty } } = useForm<FormData>({
     resolver: zodResolver(schema),
@@ -60,21 +63,52 @@ const currentAvatar = avatar?.uri ?? user?.avatar ?? user?.profilePicture ?? nul
   const isOnline = useIsOnline();
 
   const updateMutation = useMutation({
-    mutationFn: (data: FormData) =>
-      authService.updateProfile({
+    mutationFn: async (data: FormData) => {
+      let avatarUrl: string | undefined;
+      let avatarUploadFailed = false;
+      if (pendingAvatar) {
+        try {
+          avatarUrl = await authService.uploadAvatar({
+            uri: pendingAvatar.uri,
+            fileName: pendingAvatar.fileName,
+            type: pendingAvatar.type,
+          });
+        } catch {
+          // POST /media/avatar is not on production yet (handover #12) — the
+          // photo fails, but the text changes below must still save.
+          avatarUploadFailed = true;
+        }
+      }
+      const user = await authService.updateProfile({
         firstName: data.firstName,
         lastName: data.lastName,
         bio: data.bio,
-      }),
-    onSuccess: (user) => {
+        ...(avatarUrl ? { avatar: avatarUrl } : {}),
+      });
+      // Carry the upload URL back so onSuccess can seed the store even if
+      // the backend response ever omits the avatar field.
+      return { user, avatarUrl, avatarUploadFailed };
+    },
+    onSuccess: ({ user, avatarUrl, avatarUploadFailed }) => {
+      const nextAvatar =
+        user.avatarUrl ?? user.avatar ?? user.profilePicture ?? avatarUrl ?? null;
       updateUser({
         firstName: user.firstName,
         lastName: user.lastName,
         bio: user.bio,
-        fullName: user.fullName ?? `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
-        ...(avatar ? { avatar: avatar.uri, profilePicture: avatar.uri } : {}),
-      });
+        ...(nextAvatar
+          ? { avatar: nextAvatar, profilePicture: nextAvatar }
+          : {}),
+        });
 
+      if (avatarUploadFailed) {
+        Alert.alert(
+          'Changes saved',
+          'Your profile was updated, but the photo could not be uploaded right now. Try again later.',
+          [{ text: 'OK', onPress: () => navigation.goBack() }],
+        );
+        return;
+      }
       Alert.alert('Success', 'Profile updated successfully', [
         { text: 'OK', onPress: () => navigation.goBack() },
       ]);
@@ -102,7 +136,7 @@ const currentAvatar = avatar?.uri ?? user?.avatar ?? user?.profilePicture ?? nul
             <View style={styles.avatarSection}>
             <TouchableOpacity
               style={styles.avatarWrapper}
-              onPress={() => showImageSourceChooser((img) => { if (img) setAvatar(img); })}
+              onPress={() => showImageSourceChooser((img) => { if (img) setPendingAvatar(img); })}
               activeOpacity={0.8}
             >
               {currentAvatar ? (
@@ -116,7 +150,9 @@ const currentAvatar = avatar?.uri ?? user?.avatar ?? user?.profilePicture ?? nul
                 <Ionicons name="camera" size={16} color={COLORS.white} />
               </View>
             </TouchableOpacity>
-            <Text style={styles.avatarHint}>Tap to change photo</Text>
+            <Text style={styles.avatarHint}>
+              {isUploadingAvatar ? 'Uploading photo…' : 'Tap to change photo'}
+            </Text>
           </View>
             <View style={styles.nameRow}>
               <Controller
@@ -171,9 +207,9 @@ const currentAvatar = avatar?.uri ?? user?.avatar ?? user?.profilePicture ?? nul
 
             <Button
               label="Save Changes"
-              onPress={handleSubmit(onSubmit)}
-              isLoading={updateMutation.isPending}
-              disabled={!isDirty}
+              onPress={() => { handleSubmit(onSubmit)(); }}
+              isLoading={updateMutation.isPending || isUploadingAvatar}
+              disabled={!isDirty && !pendingAvatar}
               fullWidth size="lg"
             />
           </View>

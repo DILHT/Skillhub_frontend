@@ -18,6 +18,7 @@ interface AuthState {
   setUser: (user: User, accessToken: string) => void;
   updateToken: (accessToken: string) => void;  // ← new: used by token refresh
   updateUser: (partial: Partial<User>) => void;
+  setRole: (role: UserRole) => void;
   logout: (reason?: string) => void;
   clearLogoutReason: () => void;
   setHydrated: () => void;
@@ -51,6 +52,14 @@ export const useAuthStore = create<AuthState>()(
       updateUser: (partial) =>
         set((state) => ({
           user: state.user ? { ...state.user, ...partial } : null,
+        })),
+
+      // Role change lives on user AND the top-level role field — every tab
+      // decision (AppNavigator isProvider) reads state.role, not user.role.
+      setRole: (role) =>
+        set((state) => ({
+          role,
+          user: state.user ? { ...state.user, role } : null,
         })),
 
       logout: (reason) =>

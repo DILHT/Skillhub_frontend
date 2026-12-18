@@ -24,6 +24,7 @@ import { haptics } from '@/utils/haptics';
 import { useAppTheme } from '@/context/ThemeContext';
 import { AppColors, getCardStyle } from '@/constants/theme';
 import { SPACING } from '@/constants/spacing';
+import { FLOATING_TAB_BAR_INSET } from '@/constants/layout';
 import { TYPOGRAPHY } from '@/constants/typography';
 
 type RouteProps = RouteProp<ProviderStackParamList, 'ProviderServiceForm'>;
@@ -204,10 +205,7 @@ export default function ProviderServiceFormScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <StatusBar
-        barStyle={isDark ? 'light-content' : 'dark-content'}
-        backgroundColor={COLORS.background}
-      />
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
       <ScreenHeader
         title={isEditMode ? 'Edit Service' : 'New Service'}
         onBack={() => navigation.goBack()}
@@ -380,7 +378,7 @@ export default function ProviderServiceFormScreen() {
               name="basePrice"
               render={({ field, fieldState }) => (
                 <Input
-                  label="Price (MWK)"
+                  label="Price (NGN)"
                   isRequired
                   value={field.value}
                   onChangeText={field.onChange}
@@ -443,7 +441,7 @@ export default function ProviderServiceFormScreen() {
           {/* ── Submit ───────────────────────────────────────────────── */}
           <Button
             label={isEditMode ? 'Save Changes' : 'Create Service'}
-            onPress={handleSubmit(onSubmit)}
+            onPress={() => { handleSubmit(onSubmit)(); }}
             isLoading={isBusy}
             fullWidth
             size="lg"
@@ -464,7 +462,9 @@ const makeStyles = (COLORS: AppColors, isDark: boolean) =>
     content: {
       padding: SPACING.screenPadding,
       gap: SPACING.md,
-      paddingBottom: SPACING.xl,
+      // Clear the floating tab bar — the Create/Save CTA sat underneath it
+      // and was unclickable on screen bottoms.
+      paddingBottom: FLOATING_TAB_BAR_INSET + SPACING.lg,
     },
 
     loader: { marginVertical: SPACING.sm },

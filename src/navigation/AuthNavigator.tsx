@@ -46,6 +46,7 @@ import RegisterScreen from '../screens/auth/RegisterScreen';
 import OTPScreen from '../screens/auth/OTPScreen';
 import ForgotPasswordScreen from '../screens/auth/ForgotPasswordScreen';
 import ResetPasswordScreen from '../screens/auth/ResetPasswordScreen';
+import TermsScreen from '../screens/legal/TermsScreen';
 import { COLORS } from '../constants/colors';
 
 export type AuthStackParamList = {
@@ -56,9 +57,12 @@ export type AuthStackParamList = {
     firstName?: string;
     lastName?: string;
     canResendImmediately?: boolean;
+    /** Present when the account registered by phone — OTP goes out by SMS. */
+    phone?: string;
   };
   ForgotPassword: undefined;
   ResetPassword: { email: string };
+  Terms: undefined;
 };
 
 const Stack = createNativeStackNavigator<AuthStackParamList>();
@@ -78,6 +82,7 @@ export default function AuthNavigator() {
       <Stack.Screen name="OTP" component={OTPScreen} />
       <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
       <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
+      <Stack.Screen name="Terms" component={TermsScreen} />
     </Stack.Navigator>
   );
 }

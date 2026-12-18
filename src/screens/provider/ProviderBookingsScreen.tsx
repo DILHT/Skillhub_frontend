@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import {
   View, Text, FlatList, TouchableOpacity, ScrollView,
-  RefreshControl, StyleSheet, StatusBar,
+  RefreshControl, StyleSheet, StatusBar, ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -29,11 +29,16 @@ type NavProp = NativeStackNavigationProp<ProviderStackParamList, 'ProviderBookin
 type FilterOption = { label: string; value: ProviderBookingStatus | undefined };
 
 const FILTERS: FilterOption[] = [
+  // Same set as the Bookings tab's chips — the backend accepts every
+  // BookingStatus value as ?status= on /bookings/provider/incoming.
   { label: 'All',         value: undefined },
   { label: 'Pending',     value: 'pending' },
   { label: 'Accepted',    value: 'accepted' },
   { label: 'In Progress', value: 'in_progress' },
   { label: 'Completed',   value: 'completed' },
+  { label: 'Cancelled',   value: 'cancelled' },
+  { label: 'Declined',    value: 'declined' },
+  { label: 'Disputed',    value: 'disputed' },
 ];
 
 export default function ProviderBookingsScreen() {
@@ -42,8 +47,17 @@ export default function ProviderBookingsScreen() {
   const navigation = useNavigation<NavProp>();
   const [activeFilter, setActiveFilter] = useState<ProviderBookingStatus | undefined>();
 
-  const { data, isLoading, isError, refetch, isFetching } = useIncomingBookings(activeFilter);
-  const bookings = data?.bookings ?? [];
+  const {
+    bookings,
+    isLoading,
+    isError,
+    error,
+    refetch,
+    isRefreshing,
+    hasMore,
+    loadMore,
+    isLoadingMore,
+  } = useIncomingBookings(activeFilter);
 
   // Count pending from the unfiltered list so the badge is always visible on the All tab
   const pendingCount = !activeFilter
@@ -73,10 +87,7 @@ export default function ProviderBookingsScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <StatusBar
-        barStyle={isDark ? 'light-content' : 'dark-content'}
-        backgroundColor={COLORS.background}
-      />
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
 
       <ScreenHeader
         title="Incoming Bookings"
@@ -127,7 +138,17 @@ export default function ProviderBookingsScreen() {
       {isLoading ? (
         <LoadingState />
       ) : isError ? (
-        <ErrorState onRetry={refetch} />
+        <ErrorState
+          // Show the interceptor's distinction (server 500 vs network) instead
+          // of a generic one-size message — a server error needs a backend
+          // fix, a network error is the user's connection.
+          title="Couldn't load your bookings"
+          message={
+            (error as { message?: string } | null)?.message ??
+            'Something went wrong. Please try again.'
+          }
+          onRetry={refetch}
+        />
       ) : bookings.length === 0 ? (
         <EmptyState
           icon="calendar-outline"
@@ -143,12 +164,23 @@ export default function ProviderBookingsScreen() {
           data={bookings}
           keyExtractor={(item) => item.id}
           renderItem={renderCard}
+          onEndReached={() => {
+            if (hasMore && !isLoadingMore) loadMore();
+          }}
+          onEndReachedThreshold={0.4}
+          ListFooterComponent={
+            hasMore || isLoadingMore ? (
+              <View style={styles.footerSpinner}>
+                <ActivityIndicator color={COLORS.primary} size="small" />
+              </View>
+            ) : undefined
+          }
           contentContainerStyle={styles.list}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
-              refreshing={isFetching && !isLoading}
-              onRefresh={refetch}
+              refreshing={isRefreshing}
+              onRefresh={() => { refetch(); }}
               tintColor={COLORS.primary}
               colors={[COLORS.primary]}
             />
@@ -208,4 +240,5 @@ const makeStyles = (COLORS: AppColors, _isDark: boolean) =>
       fontWeight: TYPOGRAPHY.fontWeight.semibold,
       color: COLORS.primary,
     },
+    footerSpinner: { paddingVertical: SPACING.md },
   });

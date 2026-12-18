@@ -1,4 +1,9 @@
 // src/screens/auth/KYCScreen.tsx
+// Real submission against POST /kyc/submit (multipart/form-data — verified
+// against the backend controller): level=BASIC, documentType, idFront+selfie
+// required (+ idBack for two-sided documents). GET /kyc/status drives the
+// banner: pending shows review state, rejection shows the reason, approval
+// replaces the form with a verified card.
 
 import React, { useState } from 'react';
 import {
@@ -9,49 +14,63 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { ProfileStackParamList } from '@/navigation/AppNavigator';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
 import { Button, Chip, SectionHeader } from '@/components/common';
 import { ScreenHeader } from '@/components/common/ScreenHeader';
+import { ErrorState, LoadingState } from '@/components/common/StateView';
+import { kycService, KycDocumentType, isIdBackRequired } from '@/service/kycService';
+import { KYC_QUERY_KEYS } from '@/hooks/useKyc';
 import { useAppTheme } from '@/context/ThemeContext';
 import { AppColors } from '@/constants/theme';
-import { showImageSourceChooser } from '@/utils/imagePicker';
+import { showImageSourceChooser, PickedImage } from '@/utils/imagePicker';
+import { haptics } from '@/utils/haptics';
 import { SPACING } from '@/constants/spacing';
 import { TYPOGRAPHY } from '@/constants/typography';
+import { safeFormatDate } from '@/utils/dateHelpers';
 
-type DocumentType = 'passport' | 'national_id' | 'drivers_license';
+type SlotKey = 'idFront' | 'idBack' | 'selfie';
 
-const DOCUMENT_TYPES: Array<{ value: DocumentType; label: string; icon: string }> = [
+interface UploadSlot {
+  key: SlotKey;
+  label: string;
+  description: string;
+  uri: PickedImage | null;
+}
+
+const DOCUMENT_TYPES: Array<{ value: KycDocumentType; label: string; icon: string }> = [
   { value: 'national_id', label: 'National ID', icon: 'card-outline' },
   { value: 'passport', label: 'Passport', icon: 'book-outline' },
   { value: 'drivers_license', label: "Driver's License", icon: 'car-outline' },
 ];
 
-interface UploadSlot {
-  key: string;
-  label: string;
-  description: string;
-  required: boolean;
-  uri: string | null;
-}
+const EMPTY_SLOTS: UploadSlot[] = [
+  { key: 'idFront', label: 'ID Front', description: 'Clear photo of the front of your ID', uri: null },
+  { key: 'idBack', label: 'ID Back', description: 'Clear photo of the back of your ID', uri: null },
+  { key: 'selfie', label: 'Selfie with ID', description: 'Hold your ID next to your face', uri: null },
+];
 
 function UploadCard({
   slot,
+  required,
   onPress,
+  COLORS,
   uploadStyles,
 }: {
   slot: UploadSlot;
+  required: boolean;
   onPress: () => void;
+  COLORS: AppColors;
   uploadStyles: ReturnType<typeof makeUploadStyles>;
 }) {
-  const { colors: COLORS } = useAppTheme();
   return (
     <TouchableOpacity style={uploadStyles.card} onPress={onPress} activeOpacity={0.8}>
       {slot.uri ? (
         <>
-          <Image source={{ uri: slot.uri }} style={uploadStyles.preview} resizeMode="cover" />
+          <Image source={{ uri: slot.uri.uri }} style={uploadStyles.preview} resizeMode="cover" />
           <View style={uploadStyles.uploadedBadge}>
             <Ionicons name="checkmark-circle" size={20} color={COLORS.successText} />
-            <Text style={uploadStyles.uploadedText}>Uploaded</Text>
+            <Text style={uploadStyles.uploadedText}>Attached</Text>
           </View>
         </>
       ) : (
@@ -59,7 +78,7 @@ function UploadCard({
           <Ionicons name="cloud-upload-outline" size={32} color={COLORS.textTertiary} />
           <Text style={uploadStyles.placeholderLabel}>{slot.label}</Text>
           <Text style={uploadStyles.placeholderDesc}>{slot.description}</Text>
-          {slot.required && (
+          {required && (
             <View style={uploadStyles.requiredBadge}>
               <Text style={uploadStyles.requiredText}>Required</Text>
             </View>
@@ -75,62 +94,153 @@ export default function KYCScreen() {
   const styles = makeStyles(COLORS, isDark);
   const uploadStyles = makeUploadStyles(COLORS, isDark);
   const navigation = useNavigation<NativeStackNavigationProp<ProfileStackParamList, 'KYC'>>();
-  const [selectedDoc, setSelectedDoc] = useState<DocumentType>('national_id');
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const queryClient = useQueryClient();
 
-  const [slots, setSlots] = useState<UploadSlot[]>([
-    { key: 'idFront', label: 'ID Front', description: 'Clear photo of the front of your ID', required: true, uri: null },
-    { key: 'idBack', label: 'ID Back', description: 'Clear photo of the back of your ID', required: false, uri: null },
-    { key: 'selfie', label: 'Selfie with ID', description: 'Hold your ID next to your face', required: true, uri: null },
-  ]);
+  const [selectedDoc, setSelectedDoc] = useState<KycDocumentType>('national_id');
+  const [slots, setSlots] = useState<UploadSlot[]>(EMPTY_SLOTS);
 
-  const handleUpload = (key: string) => {
+  // Existing status — a submission may already be pending/approved/rejected
+  const { data: existing, isLoading, isError, refetch } = useStatusQuery();
+
+  // The back of the ID only applies to two-sided documents
+  const idBackRequired = isIdBackRequired(selectedDoc);
+
+  const submitMutation = useMutation({
+    mutationFn: () =>
+      kycService.submitKyc({
+        documentType: selectedDoc,
+        idFront: slots.find((s) => s.key === 'idFront')!.uri!,
+        selfie: slots.find((s) => s.key === 'selfie')!.uri!,
+        idBack: slots.find((s) => s.key === 'idBack')?.uri ?? null,
+      }),
+    onSuccess: (status) => {
+      queryClient.setQueryData(KYC_QUERY_KEYS.status, status);
+      haptics.success();
+      Alert.alert(
+        'Submitted for Review',
+        'Your documents were uploaded. Identity checks usually take a little while — you will see the result here and on your profile.',
+        [{ text: 'OK', onPress: () => navigation.goBack() }]
+      );
+    },
+    onError: (error: any) => {
+      Alert.alert(
+        'Submission Failed',
+        error?.message ?? 'Please try again. Check your connection — large photos can take a while.'
+      );
+    },
+  });
+
+  const requiredKeys: SlotKey[] = idBackRequired ? ['idFront', 'idBack', 'selfie'] : ['idFront', 'selfie'];
+  const canSubmit = requiredKeys.every(
+    (key) => slots.find((s) => s.key === key)?.uri != null
+  );
+
+  const handleUpload = (key: SlotKey) => {
     showImageSourceChooser((img) => {
       if (img) {
         setSlots((prev) =>
-          prev.map((s) => (s.key === key ? { ...s, uri: img.uri } : s))
+          prev.map((s) => (s.key === key ? { ...s, uri: img } : s))
         );
       }
     });
   };
 
-  const canSubmit = slots
-    .filter((s) => s.required)
-    .every((s) => s.uri !== null);
+  // Existing/approved/rejected states replace the form
+  if (isLoading) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top']}>
+        <ScreenHeader title="Identity Verification" onBack={() => navigation.goBack()} />
+        <LoadingState />
+      </SafeAreaView>
+    );
+  }
 
-  const handleSubmit = async () => {
-    if (!canSubmit) return;
-    setIsSubmitting(true);
-    try {
-      await new Promise((r) => setTimeout(r, 1500));
-      Alert.alert(
-        'Submitted Successfully',
-        'Your documents have been submitted for review. We will notify you within 24 hours.',
-        [{ text: 'OK', onPress: () => navigation.goBack() }]
-      );
-    } catch (e: any) {
-      Alert.alert('Submission Failed', e?.message ?? 'Please try again.');
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
+  if (isError) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top']}>
+        <ScreenHeader title="Identity Verification" onBack={() => navigation.goBack()} />
+        <ErrorState onRetry={() => refetch()} />
+      </SafeAreaView>
+    );
+  }
+
+  if (existing && existing.status === 'approved') {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top']}>
+        <ScreenHeader title="Identity Verification" onBack={() => navigation.goBack()} />
+        <View style={styles.statusWrap}>
+          <Ionicons name="shield-checkmark" size={64} color={COLORS.successText} />
+          <Text style={styles.statusTitle}>Identity verified</Text>
+          <Text style={styles.statusText}>
+            Your identity ({(existing.identityDocumentType ?? '').replace(/_/g, ' ')}) was approved
+            {existing.approvedAt ? ` on ${safeFormatDate(existing.approvedAt, 'd MMM yyyy')}` : ''}.
+            Deposits to your wallet and withdrawals are unlocked.
+          </Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (existing && (existing.status === 'pending_review' || existing.status === 'in_progress')) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top']}>
+        <ScreenHeader title="Identity Verification" onBack={() => navigation.goBack()} />
+        <View style={styles.statusWrap}>
+          <Ionicons name="hourglass-outline" size={64} color={COLORS.primary} />
+          <Text style={styles.statusTitle}>Verification in review</Text>
+          <Text style={styles.statusText}>
+            Your documents were submitted
+            {existing.submittedAt ? ` on ${safeFormatDate(existing.submittedAt, 'd MMM yyyy')}` : ''}.
+            Come back here to check the result.
+          </Text>
+        </View>
+        <Button
+          label="Check Again"
+          onPress={() => refetch()}
+          variant="outline"
+          fullWidth
+          size="md"
+          style={styles.statusAction}
+        />
+      </SafeAreaView>
+    );
+  }
+
+  const rejected = existing?.status === 'rejected';
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <ScreenHeader title="Identity Verification" onBack={() => navigation.goBack()} />
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
         {/* INFO BANNER */}
         <View style={styles.infoBanner}>
           <Ionicons name="shield-checkmark-outline" size={24} color={COLORS.primary} />
           <View style={{ flex: 1 }}>
             <Text style={styles.infoTitle}>Why we verify your identity</Text>
             <Text style={styles.infoText}>
-              Verification helps keep SkillHub safe for everyone. Your documents are encrypted and never shared without your consent.
+              Verification helps keep NEARBY safe for everyone. Your documents are only used for identity checks.
             </Text>
           </View>
         </View>
+
+        {rejected && (
+          <View style={[styles.infoBanner, { backgroundColor: COLORS.errorBg }]}>
+            <Ionicons name="warning-outline" size={24} color={COLORS.danger} />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.infoTitle, { color: COLORS.danger }]}>
+                Your last submission was rejected
+              </Text>
+              <Text style={styles.infoText}>
+                {existing?.rejectionReason ?? 'Check your document photos and try again.'}
+              </Text>
+            </View>
+          </View>
+        )}
 
         {/* DOCUMENT TYPE */}
         <SectionHeader title="Select document type" />
@@ -154,6 +264,8 @@ export default function KYCScreen() {
             <UploadCard
               key={slot.key}
               slot={slot}
+              required={slot.key === 'selfie' || slot.key === 'idFront' || (slot.key === 'idBack' && idBackRequired)}
+              COLORS={COLORS}
               onPress={() => handleUpload(slot.key)}
               uploadStyles={uploadStyles}
             />
@@ -178,8 +290,8 @@ export default function KYCScreen() {
 
         <Button
           label="Submit for Verification"
-          onPress={handleSubmit}
-          isLoading={isSubmitting}
+          onPress={() => submitMutation.mutate()}
+          isLoading={submitMutation.isPending}
           disabled={!canSubmit}
           fullWidth
           size="lg"
@@ -188,7 +300,7 @@ export default function KYCScreen() {
 
         {!canSubmit && (
           <Text style={styles.requiredNote}>
-            Please upload all required documents to continue
+            Please attach all required documents to continue
           </Text>
         )}
 
@@ -196,6 +308,15 @@ export default function KYCScreen() {
       </ScrollView>
     </SafeAreaView>
   );
+}
+
+// Local query wiring (kept beside the screen; the key lives in useKyc.ts)
+function useStatusQuery() {
+  return useQuery({
+    queryKey: KYC_QUERY_KEYS.status,
+    queryFn: () => kycService.getMyStatus(),
+    staleTime: 60 * 1000,
+  });
 }
 
 const makeUploadStyles = (COLORS: AppColors, _isDark: boolean) => StyleSheet.create({
@@ -228,13 +349,27 @@ const makeUploadStyles = (COLORS: AppColors, _isDark: boolean) => StyleSheet.cre
 
 const makeStyles = (COLORS: AppColors, _isDark: boolean) => StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: COLORS.background },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    padding: SPACING.screenPadding, paddingBottom: SPACING.md,
-    borderBottomWidth: 1, borderBottomColor: COLORS.divider,
-    backgroundColor: COLORS.surface,
-  },
   content: { padding: SPACING.screenPadding, gap: SPACING.lg },
+  statusWrap: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: SPACING.screenPadding,
+    gap: SPACING.md,
+  },
+  statusTitle: {
+    fontSize: TYPOGRAPHY.fontSize.lg,
+    fontFamily: TYPOGRAPHY.fontFamily.medium,
+    color: COLORS.textPrimary,
+    textAlign: 'center',
+  },
+  statusText: {
+    fontSize: TYPOGRAPHY.fontSize.sm,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    lineHeight: 20,
+  },
+  statusAction: { marginHorizontal: SPACING.screenPadding },
   infoBanner: {
     flexDirection: 'row', gap: SPACING.md,
     backgroundColor: COLORS.primaryLight,

@@ -70,7 +70,7 @@ export default function ChatRoomScreen() {
         {showDateSeparator && (
           <View style={styles.dateSeparator}>
             <Text style={styles.dateSeparatorText}>
-              {new Date(item.createdAt).toLocaleDateString('en-MW', {
+              {new Date(item.createdAt).toLocaleDateString('en-NG', {
                 weekday: 'long', month: 'long', day: 'numeric',
               })}
             </Text>
@@ -136,7 +136,7 @@ export default function ChatRoomScreen() {
               <View style={styles.typingIndicator}>
                 <Text style={styles.typingText}>{recipientName} is typing...</Text>
               </View>
-            ) : null
+            ) : undefined
           }
         />
 

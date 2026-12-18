@@ -29,7 +29,7 @@ type RouteProps = RouteProp<HomeStackParamList, 'ServiceDetail'>;
 
 function formatPrice(price: number, currency: string, unit: string): string {
   if (unit === 'negotiable') return 'Negotiable';
-  const formatted = new Intl.NumberFormat('en-MW').format(price);
+  const formatted = new Intl.NumberFormat('en-NG').format(price);
   const unitLabel = unit === 'hour' ? '/hr' : unit === 'day' ? '/day' : '';
   return `${currency} ${formatted}${unitLabel}`;
 }
@@ -245,7 +245,8 @@ export default function ServiceDetailScreen() {
           </Text>
         </View>
 
-        {/* Only clients can book — providers see their own services */}
+        {/* A 'both'-role account viewing its own service can manage it here —
+            jump to the live Provider stack edit form instead of a dead alert */}
         {role === 'client' ? (
           <Button
             label={service.isAvailable ? 'Book Now' : 'Unavailable'}
@@ -258,12 +259,11 @@ export default function ServiceDetailScreen() {
           <Button
             label="Edit Service"
             onPress={() =>
-                  Alert.alert(
-                    'Edit Service',
-                    'Service management for providers is coming soon.',
-                    [{ text: 'OK' }]
-                  )
-                }
+              navigation.navigate('ProviderTab', {
+                screen: 'ProviderServiceForm',
+                params: { serviceId: service.id },
+              })
+            }
             variant="outline"
             style={styles.bookButton}
             size="lg"

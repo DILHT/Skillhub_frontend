@@ -1,6 +1,6 @@
 // src/screens/auth/RegisterScreen.tsx
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View, Text, ScrollView, KeyboardAvoidingView,
   Platform, StyleSheet, TouchableOpacity,
@@ -19,6 +19,8 @@ import { useAppTheme } from '@/context/ThemeContext';
 import { AppColors } from '@/constants/theme';
 import { SPACING } from '@/constants/spacing';
 import { TYPOGRAPHY } from '@/constants/typography';
+import { normalizePhone, formatPhoneDisplay } from '@/utils/phone';
+import { readOnboardingRole } from '@/utils/onboardingPrefs';
 
 // Password special chars must match backend exactly: !@#$%^&*
 const PASSWORD_SPECIAL = /[!@#$%^&*]/;
@@ -26,7 +28,9 @@ const PASSWORD_SPECIAL = /[!@#$%^&*]/;
 const registerSchema = z.object({
   firstName: z.string().min(2, 'First name must be at least 2 characters'),
   lastName: z.string().min(2, 'Last name must be at least 2 characters'),
-  email: z.string().min(1, 'Email is required').email('Invalid email address'),
+  // Contact: phone-first for the Nigerian launch; email stays supported.
+  // Mode-specific validation happens in onSubmit (validation differs).
+  email: z.string().min(1, 'Enter your phone number or email'),
   password: z
     .string()
     .min(8, 'Password must be at least 8 characters')
@@ -45,12 +49,22 @@ export default function RegisterScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<AuthStackParamList>>();
 
   const [selectedRole, setSelectedRole] = useState<'client' | 'provider'>('client');
+  // NEARBY is phone-first — SMS OTP is the default contact method
+  const [contactMode, setContactMode] = useState<'phone' | 'email'>('phone');
+  const [contactError, setContactError] = useState('');
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [termsError, setTermsError] = useState('');
 
-  const { registerStep1, isRegistering, registerError, registerErrorStatus } = useAuth({
-    onRegisterSuccess: (email, firstName, lastName) => {
-      navigation.navigate('OTP', { email, firstName, lastName });
+  // Prefill the role card from the intent chosen during onboarding
+  useEffect(() => {
+    readOnboardingRole().then((pref) => {
+      if (pref === 'provider') setSelectedRole('provider');
+    });
+  }, []);
+
+  const { registerStep1, registerPhone, isRegisteringPhone, registerPhoneError, registerPhoneErrorStatus, isRegistering, registerError, registerErrorStatus } = useAuth({
+    onRegisterSuccess: (email, firstName, lastName, phone) => {
+      navigation.navigate('OTP', { email, firstName, lastName, phone });
     },
   });
 
@@ -63,9 +77,12 @@ export default function RegisterScreen() {
   });
 
   const displayError =
-    registerErrorStatus != null && registerErrorStatus >= 500
+    (contactMode === 'phone' ? registerPhoneErrorStatus : registerErrorStatus) != null &&
+    (contactMode === 'phone' ? registerPhoneErrorStatus : registerErrorStatus)! >= 500
       ? 'The server had a problem creating your account. This is usually a temporary server issue — please try again in a moment.'
-      : registerError;
+      : contactMode === 'phone'
+        ? registerPhoneError
+        : registerError;
 
   const onSubmit = (data: RegisterFormData) => {
     if (!acceptedTerms) {
@@ -74,11 +91,40 @@ export default function RegisterScreen() {
     }
     setTermsError('');
 
+    const contact = data.email.trim();
+    const password = data.password;
+    const firstName = data.firstName.trim();
+    const lastName = data.lastName.trim();
+
+    if (contactMode === 'phone') {
+      const parsed = normalizePhone(contact);
+      if (!parsed) {
+        setContactError(
+          'Enter a valid phone number — e.g. 0803 123 4567 (Nigeria) or 0991 234 567 (Malawi)'
+        );
+        return;
+      }
+      setContactError('');
+      registerPhone({
+        phone: parsed.local11or10,
+        password,
+        firstName,
+        lastName,
+        role: selectedRole,
+      });
+      return;
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.toLowerCase())) {
+      setContactError('Enter a valid email address');
+      return;
+    }
+    setContactError('');
     registerStep1({
-      email: data.email.trim().toLowerCase(),
-      password: data.password,
-      firstName: data.firstName.trim(),
-      lastName: data.lastName.trim(),
+      email: contact.toLowerCase(),
+      password,
+      firstName,
+      lastName,
       role: selectedRole,
     });
   };
@@ -100,7 +146,7 @@ export default function RegisterScreen() {
           </TouchableOpacity>
 
           <Text style={styles.title}>Create account</Text>
-          <Text style={styles.subtitle}>Join SkillHub today</Text>
+          <Text style={styles.subtitle}>Join NEARBY today</Text>
 
           {/* ── ROLE SELECTOR ─────────────────────────────────────────────── */}
           <View style={styles.roleSection}>
@@ -170,14 +216,43 @@ export default function RegisterScreen() {
               control={control} name="email"
               render={({ field: { onChange, onBlur, value, ref } }) => (
                 <Input
-                  ref={ref} label="Email address" placeholder="john@example.com"
-                  keyboardType="email-address" autoCapitalize="none"
-                  value={value} onChangeText={onChange} onBlur={onBlur}
-                  error={errors.email?.message}
-                  leftIcon="mail-outline" isRequired
+                  ref={ref}
+                  label={contactMode === 'phone' ? 'Phone number' : 'Email address'}
+                  placeholder={contactMode === 'phone' ? '0803… or 0991…' : 'john@example.com'}
+                  keyboardType={contactMode === 'phone' ? 'phone-pad' : 'email-address'}
+                  autoCapitalize="none"
+                  value={value}
+                  onChangeText={onChange}
+                  onBlur={onBlur}
+                  error={errors.email?.message || contactError}
+                  leftIcon={contactMode === 'phone' ? 'call-outline' : 'mail-outline'}
+                  isRequired
                 />
               )}
             />
+
+            {/* PHONE / EMAIL TOGGLE */}
+            <View style={styles.contactToggleRow}>
+              <TouchableOpacity
+                onPress={() => { setContactMode('phone'); setContactError(''); }}
+                accessibilityRole="button"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Text style={[styles.contactToggleText, contactMode === 'phone' && styles.contactToggleActive]}>
+                  Use phone
+                </Text>
+              </TouchableOpacity>
+              <Text style={styles.contactToggleSep}>·</Text>
+              <TouchableOpacity
+                onPress={() => { setContactMode('email'); setContactError(''); }}
+                accessibilityRole="button"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Text style={[styles.contactToggleText, contactMode === 'email' && styles.contactToggleActive]}>
+                  Use email
+                </Text>
+              </TouchableOpacity>
+            </View>
 
             <Controller
               control={control} name="password"
@@ -222,8 +297,13 @@ export default function RegisterScreen() {
                 )}
               </View>
               <Text style={styles.checkboxLabel}>
-                I agree to SkillHub's{' '}
-                <Text style={styles.checkboxLink}>Terms of Service</Text>
+                I agree to NEARBY's{' '}
+                <Text
+                  style={styles.checkboxLink}
+                  onPress={() => navigation.navigate('Terms')}
+                >
+                  Terms of Service
+                </Text>
                 {' '}and{' '}
                 <Text style={styles.checkboxLink}>Privacy Policy</Text>
               </Text>
@@ -244,8 +324,8 @@ export default function RegisterScreen() {
 
             <Button
               label="Create account"
-              onPress={handleSubmit(onSubmit)}
-              isLoading={isRegistering}
+              onPress={() => { handleSubmit(onSubmit)(); }}
+              isLoading={contactMode === 'phone' ? isRegisteringPhone : isRegistering}
               fullWidth size="lg"
               style={styles.submitButton}
             />
@@ -385,6 +465,22 @@ const makeStyles = (COLORS: AppColors, _isDark: boolean) => StyleSheet.create({
     textAlign: 'center',
   },
   submitButton: { marginTop: SPACING.sm },
+  contactToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.sm,
+    paddingTop: SPACING.sm,
+  },
+  contactToggleText: {
+    fontSize: TYPOGRAPHY.fontSize.sm,
+    color: COLORS.textTertiary,
+  },
+  contactToggleActive: {
+    color: COLORS.primary,
+    fontFamily: TYPOGRAPHY.fontFamily.medium,
+  },
+  contactToggleSep: { color: COLORS.textTertiary },
   footer: {
     flexDirection: 'row',
     justifyContent: 'center',

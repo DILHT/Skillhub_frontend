@@ -50,8 +50,8 @@ export interface Service {
   category: Category;
   provider: ServiceProvider;
   price: number;
-  priceUnit: 'hour' | 'day' | 'fixed' | 'negotiable';
-  currency: string;     // 'MWK', 'KES', 'ZAR', 'NGN' etc.
+  priceUnit: 'hour' | 'day' | 'fixed' | 'negotiable' | 'starting_from';
+  currency: string;     // 'NGN', 'KES', 'ZAR', 'NGN' etc.
   images: string[];     // Array of image URLs
   rating: number;
   reviewCount: number;

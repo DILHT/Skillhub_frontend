@@ -92,7 +92,7 @@ return (
 
           <Button
             label="Send reset code"
-            onPress={handleSubmit(onSubmit)}
+            onPress={() => { handleSubmit(onSubmit)(); }}
             isLoading={isLoading}
             fullWidth size="lg"
             style={styles.button}

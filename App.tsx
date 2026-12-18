@@ -11,6 +11,13 @@ import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import {
+  useFonts,
+  Inter_400Regular,
+  Inter_500Medium,
+  Inter_600SemiBold,
+  Inter_700Bold,
+} from '@expo-google-fonts/inter';
 import { ErrorBoundary } from './src/components/common/ErrorBoundary';
 import { OfflineBanner } from './src/components/common/OfflineBanner';
 import RootNavigator from './src/navigation';
@@ -29,6 +36,17 @@ const persister = createAsyncStoragePersister({
 });
 
 export default function App() {
+  // Inter — the brand product font. Until the fonts finish loading on first
+  // cold start, screens render with the system face; after that every
+  // TYPOGRAPHY.fontFamily token resolves.
+  const [fontsLoaded] = useFonts({
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_600SemiBold,
+    Inter_700Bold,
+  });
+  if (!fontsLoaded) return null;
+
   return (
     <ErrorBoundary>
       <SafeAreaProvider>
