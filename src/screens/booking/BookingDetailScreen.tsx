@@ -1,16 +1,17 @@
 ﻿// PLACE AT: src/screens/booking/BookingDetailScreen.tsx
 
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, ScrollView, StyleSheet, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
-import { useBookingDetail, useCancelBooking } from '@/hooks/useBooking';
+import { useBookingDetail, useCancelBooking, useDisputeBooking, useBookingHistory } from '@/hooks/useBooking';
 import { StatusBadge } from '@/components/booking/StatusBadge';
 import { LoadingState } from '@/components/common/StateView';
 import { Avatar } from '@/components/common/Avatar';
 import { Button, Card, ScreenHeader, SectionHeader } from '@/components/common';
+import { PromptModal } from '@/components/common/PromptModal';
 import { BookingStackParamList } from '@/navigation/AppNavigator';
 import { useAppTheme } from '@/context/ThemeContext';
 import { AppColors } from '@/constants/theme';
@@ -43,23 +44,51 @@ export default function BookingDetailScreen() {
 
   const { data: booking, isLoading } = useBookingDetail(bookingId);
   const { mutate: cancelBooking, isPending: isCancelling } = useCancelBooking();
+  const { mutate: disputeBooking, isPending: isDisputing } = useDisputeBooking();
+  // Timeline data; fails soft — an older backend without the endpoint
+  // resolves to an empty list and the section below just doesn't render.
+  const { data: history = [] } = useBookingHistory(bookingId);
   const isOnline = useIsOnline();
+  // Cancellation reason entry — the backend CancelBookingRequest requires a
+  // non-empty reason (max 500), and RN's Alert has no text field on Android.
+  const [showCancelPrompt, setShowCancelPrompt] = useState(false);
+
+  const reportError = (err: unknown) =>
+    Alert.alert(
+      'Something went wrong',
+      err instanceof Error ? err.message : 'Please try again in a moment.'
+    );
 
   const handleCancel = () => {
     if (!isOnline) {
       Alert.alert('No Connection', "You're offline. Please reconnect and try again.");
       return;
     }
-    Alert.alert('Cancel Booking', 'Are you sure you want to cancel this booking?', [
-      { text: 'Keep Booking', style: 'cancel' },
-      {
-        text: 'Cancel Booking', style: 'destructive',
-        onPress: () => {
-          haptics.impact();
-          cancelBooking(bookingId, { onSuccess: () => navigation.goBack() });
+    setShowCancelPrompt(true);
+  };
+
+  const handleDispute = () => {
+    if (!isOnline) {
+      Alert.alert('No Connection', "You're offline. Please reconnect and try again.");
+      return;
+    }
+    Alert.alert(
+      'Report a Problem',
+      'Flag this booking as disputed? An admin will review it.',
+      [
+        { text: 'Not Now', style: 'cancel' },
+        {
+          text: 'Report Problem', style: 'destructive',
+          onPress: () => {
+            haptics.impact();
+            disputeBooking(bookingId, {
+              onSuccess: () => navigation.goBack(),
+              onError: (err) => reportError(err),
+            })
+          },
         },
-      },
-    ]);
+      ],
+    );
   };
 
   if (isLoading || !booking) {
@@ -71,11 +100,14 @@ export default function BookingDetailScreen() {
     );
   }
 
-  const canCancel = booking.status === 'pending';
+  // Backend allows client cancel while PENDING or ACCEPTED.
+  const canCancel = booking.status === 'pending' || booking.status === 'accepted';
+  // Backend allows the client to raise a dispute while ACCEPTED or IN_PROGRESS.
+  const canDispute = booking.status === 'accepted' || booking.status === 'in_progress';
   const providerName =
     `${booking.provider?.firstName ?? ''} ${booking.provider?.lastName ?? ''}`.trim();
   const formattedDate = safeFormatDate(booking.scheduledDate, 'EEEE, d MMMM yyyy');
-  const formattedAmount = `${booking.currency} ${new Intl.NumberFormat('en-MW').format(booking.totalAmount)}`;
+  const formattedAmount = `${booking.currency} ${new Intl.NumberFormat('en-NG').format(booking.totalAmount)}`;
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
@@ -134,6 +166,12 @@ export default function BookingDetailScreen() {
             <Text style={{ color: COLORS.textSecondary }}>Total</Text>
             <Text style={{ fontFamily: TYPOGRAPHY.fontFamily.medium, color: COLORS.textPrimary, fontSize: TYPOGRAPHY.fontSize.lg }}>{formattedAmount}</Text>
           </View>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: SPACING.sm }}>
+            <Text style={{ color: COLORS.textSecondary }}>Status</Text>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.md, color: COLORS.textPrimary }}>
+              {(booking.paymentStatus ?? '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())}
+            </Text>
+          </View>
         </Card>
 
         {booking.notes ? (
@@ -142,6 +180,48 @@ export default function BookingDetailScreen() {
             <Text style={{ color: COLORS.textSecondary, lineHeight: 22 }}>{booking.notes}</Text>
           </Card>
         ) : null}
+
+        {booking.cancellationReason ? (
+          <Card>
+            <SectionHeader title="Cancellation Reason" variant="overline" />
+            <Text style={{ color: COLORS.textSecondary, lineHeight: 22 }}>
+              {booking.cancellationReason}
+            </Text>
+          </Card>
+        ) : null}
+
+        {history.length > 0 && (
+          <Card>
+            <SectionHeader title="History" variant="overline" />
+            {[...history].reverse().map((entry, index) => (
+              <View
+                key={entry.id ?? index}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'flex-start',
+                  gap: SPACING.sm,
+                  marginTop: index === 0 ? 0 : SPACING.sm,
+                }}
+              >
+                <Ionicons
+                  name="radio-button-on"
+                  size={14}
+                  color={COLORS.textTertiary}
+                  style={{ marginTop: 4 }}
+                />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: COLORS.textPrimary }}>
+                    {(entry.status ?? '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())}
+                    {' '}{entry.changedByRole ? `· by ${entry.changedByRole}` : ''}
+                  </Text>
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: COLORS.textTertiary }}>
+                    {safeFormatDate(entry.createdAt, 'd MMM yyyy, HH:mm')}
+                  </Text>
+                </View>
+              </View>
+            ))}
+          </Card>
+        )}
 
         {canCancel && (
           <Button
@@ -153,7 +233,42 @@ export default function BookingDetailScreen() {
             size="lg"
           />
         )}
+
+        {canDispute && (
+          <Button
+            label="Report a Problem"
+            onPress={handleDispute}
+            isLoading={isDisputing}
+            variant="outline"
+            fullWidth
+            size="lg"
+          />
+        )}
       </ScrollView>
+
+      <PromptModal
+        visible={showCancelPrompt}
+        title="Cancel Booking"
+        message="Tell the provider why you're cancelling — they'll see this reason."
+        placeholder="e.g. Schedule conflict"
+        multiline
+        maxLength={500}
+        required
+        confirmLabel="Cancel Booking"
+        destructive
+        onCancel={() => setShowCancelPrompt(false)}
+        onConfirm={(reason) => {
+          setShowCancelPrompt(false);
+          haptics.impact();
+          cancelBooking(
+            { bookingId, reason },
+            {
+              onSuccess: () => navigation.goBack(),
+              onError: (err) => reportError(err),
+            }
+          );
+        }}
+      />
     </SafeAreaView>
   );
 }

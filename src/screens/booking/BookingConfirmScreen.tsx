@@ -95,7 +95,7 @@ export default function BookingConfirmScreen() {
               <View style={styles.summaryRow}>
                 <Ionicons name="wallet-outline" size={16} color={COLORS.textSecondary} />
                 <Text style={styles.summaryText}>
-                  {booking.currency} {new Intl.NumberFormat('en-MW').format(booking.totalAmount)} — held in escrow
+                  {booking.currency} {new Intl.NumberFormat('en-NG').format(booking.totalAmount)} — booking total
                 </Text>
               </View>
 

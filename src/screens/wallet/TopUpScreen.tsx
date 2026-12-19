@@ -13,10 +13,9 @@ import { AppColors } from '@/constants/theme';
 import { SPACING } from '@/constants/spacing';
 import { TYPOGRAPHY } from '@/constants/typography';
 import { walletService } from '@/service/walletService';
+import { PaymentRequest } from '@/types/wallet.types';
 import { haptics } from '@/utils/haptics';
 import { useIsOnline } from '@/hooks/useIsOnline';
-import { useQueryClient } from '@tanstack/react-query';
-import { invalidateWallet } from '@/hooks/useWallet';
 
 const QUICK_AMOUNTS = [5000, 10000, 20000, 50000, 100000];
 
@@ -30,12 +29,11 @@ export default function TopUpScreen() {
   const { colors: COLORS, isDark } = useAppTheme();
   const styles = makeStyles(COLORS, isDark);
   const navigation = useNavigation<NativeStackNavigationProp<WalletStackParamList, 'TopUp'>>();
-  const queryClient = useQueryClient();
   const [amount, setAmount] = useState('');
   const [selectedMethod, setSelectedMethod] = useState('airtel');
   const isOnline = useIsOnline();
   const [isLoading, setIsLoading] = useState(false);
-  const [successMessage, setSuccessMessage] = useState('');
+  const [pendingRequest, setPendingRequest] = useState<PaymentRequest | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
 
   const numericAmount = parseInt(amount.replace(/[^0-9]/g, ''), 10) || 0;
@@ -48,17 +46,13 @@ export default function TopUpScreen() {
       }
       setIsLoading(true);
       setErrorMessage('');
-      setSuccessMessage('');
       try {
-        const result = await walletService.topUp(numericAmount, selectedMethod);
-        if (result.success) {
-          haptics.success();
-          // Bust the balance and ledger before navigating back, so the wallet
-          // repaints with the new figure instead of the cached pre-top-up one.
-          invalidateWallet(queryClient);
-          setSuccessMessage(result.message);
-          setTimeout(() => navigation.goBack(), 2000);
-        }
+        // The backend creates a PENDING deposit request — it does NOT credit
+        // the wallet here (an admin approves each deposit). Show the request
+        // state honestly instead of "money added".
+        const request = await walletService.topUp(numericAmount, selectedMethod);
+        haptics.success();
+        setPendingRequest(request);
       } catch (e: any) {
         haptics.error();
         setErrorMessage(e?.message ?? 'Top-up failed. Please try again.');
@@ -75,7 +69,7 @@ export default function TopUpScreen() {
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           {/* AMOUNT INPUT */}
           <View style={styles.amountSection}>
-            <Text style={styles.label}>Enter amount (MWK)</Text>
+            <Text style={styles.label}>Enter amount (NGN)</Text>
             <Input
               label=""
               placeholder="e.g. 10000"
@@ -88,7 +82,7 @@ export default function TopUpScreen() {
               {QUICK_AMOUNTS.map((a) => (
                 <Chip
                   key={a}
-                  label={new Intl.NumberFormat('en-MW').format(a)}
+                  label={new Intl.NumberFormat('en-NG').format(a)}
                   active={numericAmount === a}
                   onPress={() => setAmount(String(a))}
                 />
@@ -122,47 +116,68 @@ export default function TopUpScreen() {
             <Card gap={SPACING.sm}>
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Amount</Text>
-                <Text style={styles.summaryValue}>MWK {new Intl.NumberFormat('en-MW').format(numericAmount)}</Text>
+                <Text style={styles.summaryValue}>NGN {new Intl.NumberFormat('en-NG').format(numericAmount)}</Text>
               </View>
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Fee</Text>
-                <Text style={styles.summaryValue}>MWK 0</Text>
+                <Text style={styles.summaryValue}>NGN 0</Text>
               </View>
               <View style={[styles.summaryRow, { borderTopWidth: 1, borderTopColor: COLORS.divider, paddingTop: SPACING.sm }]}>
                 <Text style={[styles.summaryLabel, { fontFamily: TYPOGRAPHY.fontFamily.medium }]}>Total</Text>
                 <Text style={[styles.summaryValue, { fontFamily: TYPOGRAPHY.fontFamily.medium, color: COLORS.primary }]}>
-                  MWK {new Intl.NumberFormat('en-MW').format(numericAmount)}
+                  NGN {new Intl.NumberFormat('en-NG').format(numericAmount)}
                 </Text>
               </View>
             </Card>
           )}
 
-          {successMessage !== '' && (
-              <View style={{ backgroundColor: COLORS.successBg, borderWidth: 1, borderColor: COLORS.successBorder, borderRadius: SPACING.borderRadius.md, padding: SPACING.md }}>
-                <Text style={{ color: COLORS.successText, fontSize: TYPOGRAPHY.fontSize.sm, textAlign: 'center' }}>
-                  ✓ {successMessage}
+          {pendingRequest ? (
+            <Card gap={SPACING.md}>
+              <View style={styles.pendingWrap}>
+                <Ionicons name="hourglass-outline" size={36} color={COLORS.primary} />
+                <Text style={styles.pendingTitle}>Request submitted</Text>
+                <Text style={styles.pendingText}>
+                  Your {pendingRequest.currency} {pendingRequest.amount.toLocaleString()}{' '}
+                  top-up request is awaiting approval. Your balance will update automatically
+                  once it is approved — you'll find it under Top-up &amp; Withdrawal Requests.
                 </Text>
               </View>
-            )}
+              <Button
+                label="View My Requests"
+                onPress={() => navigation.navigate('PaymentRequests')}
+                fullWidth
+                size="md"
+              />
+              <Button
+                label="New Top-up"
+                variant="outline"
+                onPress={() => setPendingRequest(null)}
+                fullWidth
+                size="md"
+              />
+            </Card>
+          ) : (
+            <>
+              {errorMessage !== '' && (
+                <View style={{ backgroundColor: COLORS.errorBg, borderWidth: 1, borderColor: COLORS.errorBorder, borderRadius: SPACING.borderRadius.md, padding: SPACING.md }}>
+                  <Text style={{ color: COLORS.danger, fontSize: TYPOGRAPHY.fontSize.sm, textAlign: 'center' }}>
+                    {errorMessage}
+                  </Text>
+                </View>
+              )}
 
-            {errorMessage !== '' && (
-              <View style={{ backgroundColor: COLORS.errorBg, borderWidth: 1, borderColor: COLORS.errorBorder, borderRadius: SPACING.borderRadius.md, padding: SPACING.md }}>
-                <Text style={{ color: COLORS.danger, fontSize: TYPOGRAPHY.fontSize.sm, textAlign: 'center' }}>
-                  {errorMessage}
-                </Text>
-              </View>
-            )}
+              <Button
+                label={numericAmount > 0 ? `Top Up NGN ${new Intl.NumberFormat('en-NG').format(numericAmount)}` : 'Top Up'}
+                onPress={handleTopUp}
+                isLoading={isLoading}
+                disabled={numericAmount < 1000}
+                fullWidth size="lg"
+              />
+            </>
+          )}
 
-          <Button
-            label={numericAmount > 0 ? `Top Up MWK ${new Intl.NumberFormat('en-MW').format(numericAmount)}` : 'Top Up'}
-            onPress={handleTopUp}
-            isLoading={isLoading}
-            disabled={numericAmount < 1000}
-            fullWidth size="lg"
-          />
-
-          {numericAmount > 0 && numericAmount < 1000 && (
-            <Text style={styles.minAmount}>Minimum top-up amount is MWK 1,000</Text>
+          {numericAmount > 0 && numericAmount < 1000 && !pendingRequest && (
+            <Text style={styles.minAmount}>Minimum top-up amount is NGN 1,000</Text>
           )}
         </ScrollView>
       </KeyboardAvoidingView>
@@ -190,4 +205,16 @@ const makeStyles = (COLORS: AppColors, _isDark: boolean) => StyleSheet.create({
   summaryLabel: { fontSize: TYPOGRAPHY.fontSize.md, color: COLORS.textSecondary },
   summaryValue: { fontSize: TYPOGRAPHY.fontSize.md, color: COLORS.textPrimary },
   minAmount: { fontSize: TYPOGRAPHY.fontSize.sm, color: COLORS.danger, textAlign: 'center' },
+  pendingWrap: { alignItems: 'center', gap: SPACING.sm, paddingVertical: SPACING.sm },
+  pendingTitle: {
+    fontSize: TYPOGRAPHY.fontSize.lg,
+    fontFamily: TYPOGRAPHY.fontFamily.medium,
+    color: COLORS.textPrimary,
+  },
+  pendingText: {
+    fontSize: TYPOGRAPHY.fontSize.sm,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    lineHeight: 20,
+  },
 });

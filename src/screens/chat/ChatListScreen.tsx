@@ -89,7 +89,7 @@ export default function ChatListScreen() {
               title="No messages yet"
               message="Your conversations with providers will appear here"
             />
-          ) : null
+          ) : undefined
         }
         refreshControl={
           <RefreshControl

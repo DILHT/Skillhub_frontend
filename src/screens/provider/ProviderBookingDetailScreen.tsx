@@ -1,6 +1,6 @@
 // src/screens/provider/ProviderBookingDetailScreen.tsx
 
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View, Text, ScrollView,
   StyleSheet, StatusBar, Alert, ActivityIndicator,
@@ -9,9 +9,10 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { ProviderStackParamList } from '@/navigation/AppNavigator';
-import { useIncomingBookings, useAcceptBooking, useDeclineBooking, useStartBooking, useCompleteBooking } from '@/hooks/useProviderBookings';
+import { useProviderBookingDetail, useAcceptBooking, useDeclineBooking, useStartBooking, useCompleteBooking, useProviderCancelBooking } from '@/hooks/useProviderBookings';
 import { getProviderActions } from '@/service/providerService';
 import { StatusBadge } from '@/components/booking/StatusBadge';
+import { PromptModal } from '@/components/common/PromptModal';
 import {
   Button, Card, ListRow, ScreenHeader, SectionHeader,
   LoadingState, ErrorState,
@@ -35,20 +36,26 @@ export default function ProviderBookingDetailScreen() {
   const { bookingId } = route.params;
   const isOnline = useIsOnline();
 
-  // Fetch from the same cache as the list; no separate detail endpoint confirmed
-  const { data, isLoading, isError, refetch } = useIncomingBookings();
-  const booking = data?.bookings.find((b) => b.id === bookingId);
+  // Full detail via GET /bookings/:id — works for any booking the provider
+  // participates in, not just ones sitting in the first page of the list.
+  const { data: booking, isLoading, isError, refetch } = useProviderBookingDetail(bookingId);
 
   const acceptMutation  = useAcceptBooking();
   const declineMutation = useDeclineBooking();
   const startMutation   = useStartBooking();
   const completeMutation = useCompleteBooking();
+  const cancelMutation   = useProviderCancelBooking();
 
   const isMutating =
     acceptMutation.isPending  ||
     declineMutation.isPending ||
     startMutation.isPending   ||
-    completeMutation.isPending;
+    completeMutation.isPending ||
+    cancelMutation.isPending;
+
+  // Which prompt is open (if any)
+  type PendingAction = 'decline' | 'provider-cancel' | 'complete' | 'accept-price' | null;
+  const [prompt, setPrompt] = useState<PendingAction>(null);
 
   const guardOffline = (): boolean => {
     if (!isOnline) {
@@ -58,8 +65,23 @@ export default function ProviderBookingDetailScreen() {
     return false;
   };
 
+  // Surface the backend's real message (transition errors, ownership
+  // errors, validation limits) instead of failing silently.
+  const reportError = (err: unknown) =>
+    Alert.alert(
+      'Something went wrong',
+      err instanceof Error ? err.message : 'Please try again in a moment.'
+    );
+
   const handleAccept = () => {
     if (guardOffline()) return;
+    if (booking?.quotedPrice == null) {
+      // Negotiable-priced services come back with quotedPrice: null — the
+      // backend Accept endpoint marks quotedPrice as required there, so ask
+      // the provider to set an agreed price instead of accepting to nothing.
+      setPrompt('accept-price');
+      return;
+    }
     Alert.alert('Accept Booking', 'Accept this booking and notify the client?', [
       { text: 'Cancel', style: 'cancel' },
       {
@@ -70,7 +92,7 @@ export default function ProviderBookingDetailScreen() {
             { id: bookingId },
             {
               onSuccess: () => { haptics.success(); navigation.goBack(); },
-              onError:   () => haptics.error(),
+              onError: (err) => { haptics.error(); reportError(err); },
             }
           );
         },
@@ -78,25 +100,21 @@ export default function ProviderBookingDetailScreen() {
     ]);
   };
 
+  const confirmAcceptWithPrice = (text: string) => {
+    setPrompt(null);
+    haptics.impact();
+    acceptMutation.mutate(
+      { id: bookingId, data: { quotedPrice: Number(text) } },
+      {
+        onSuccess: () => { haptics.success(); navigation.goBack(); },
+        onError: (err) => { haptics.error(); reportError(err); },
+      }
+    );
+  };
+
   const handleDecline = () => {
     if (guardOffline()) return;
-    Alert.alert('Decline Booking', 'Decline this booking? The client will be notified.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Decline',
-        style: 'destructive',
-        onPress: () => {
-          haptics.impact();
-          declineMutation.mutate(
-            { id: bookingId },
-            {
-              onSuccess: () => { haptics.success(); navigation.goBack(); },
-              onError:   () => haptics.error(),
-            }
-          );
-        },
-      },
-    ]);
+    setPrompt('decline');
   };
 
   const handleStart = () => {
@@ -109,7 +127,7 @@ export default function ProviderBookingDetailScreen() {
           haptics.impact();
           startMutation.mutate(bookingId, {
             onSuccess: () => haptics.success(),
-            onError:   () => haptics.error(),
+            onError: (err) => { haptics.error(); reportError(err); },
           });
         },
       },
@@ -118,22 +136,12 @@ export default function ProviderBookingDetailScreen() {
 
   const handleComplete = () => {
     if (guardOffline()) return;
-    Alert.alert('Complete Service', 'Mark this booking as completed?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Complete',
-        onPress: () => {
-          haptics.impact();
-          completeMutation.mutate(
-            { id: bookingId },
-            {
-              onSuccess: () => { haptics.success(); navigation.goBack(); },
-              onError:   () => haptics.error(),
-            }
-          );
-        },
-      },
-    ]);
+    setPrompt('complete');
+  };
+
+  const handleProviderCancel = () => {
+    if (guardOffline()) return;
+    setPrompt('provider-cancel');
   };
 
   if (isLoading) {
@@ -162,10 +170,7 @@ export default function ProviderBookingDetailScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <StatusBar
-        barStyle={isDark ? 'light-content' : 'dark-content'}
-        backgroundColor={COLORS.background}
-      />
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
       <ScreenHeader title="Booking Details" onBack={() => navigation.goBack()} />
 
       <ScrollView
@@ -297,10 +302,97 @@ export default function ProviderBookingDetailScreen() {
                   style={{ flex: 1 }}
                 />
               )}
+              {actions.includes('provider-cancel') && (
+                <Button
+                  label="Cancel"
+                  variant="danger"
+                  size="md"
+                  onPress={handleProviderCancel}
+                  style={{ flex: 1 }}
+                />
+              )}
             </>
           )}
         </View>
       )}
+      {/* Prompt modals */}
+      <PromptModal
+        visible={prompt === 'accept-price'}
+        title="Set Your Price"
+        message="This service is priced by negotiation. Enter the price you and the client agreed on."
+        placeholder={`${booking?.currency ?? ''} 0`}
+        keyboardType="numeric"
+        required
+        confirmLabel="Accept"
+        onCancel={() => setPrompt(null)}
+        onConfirm={confirmAcceptWithPrice}
+      />
+      <PromptModal
+        visible={prompt === 'decline'}
+        title="Decline Booking"
+        message="Let the client know why you're declining (optional)."
+        placeholder="e.g. Not available for this date"
+        multiline
+        maxLength={500}
+        confirmLabel="Decline"
+        destructive
+        onCancel={() => setPrompt(null)}
+        onConfirm={(reason) => {
+          setPrompt(null);
+          haptics.impact();
+          declineMutation.mutate(
+            { id: bookingId, data: { reason } },
+            {
+              onSuccess: () => { haptics.success(); navigation.goBack(); },
+              onError: (err) => { haptics.error(); reportError(err); },
+            }
+          );
+        }}
+      />
+      <PromptModal
+        visible={prompt === 'complete'}
+        title="Complete Service"
+        message="Add completion notes for the client (optional)."
+        placeholder="e.g. Job done, area cleaned up"
+        multiline
+        maxLength={1000}
+        confirmLabel="Complete"
+        onCancel={() => setPrompt(null)}
+        onConfirm={(notes) => {
+          setPrompt(null);
+          haptics.impact();
+          completeMutation.mutate(
+            { id: bookingId, data: { providerNotes: notes } },
+            {
+              onSuccess: () => { haptics.success(); navigation.goBack(); },
+              onError: (err) => { haptics.error(); reportError(err); },
+            }
+          );
+        }}
+      />
+      <PromptModal
+        visible={prompt === 'provider-cancel'}
+        title="Cancel Booking"
+        message="The client will be notified. A cancellation reason is required."
+        placeholder="e.g. I can't make this date"
+        multiline
+        maxLength={500}
+        required
+        confirmLabel="Cancel Booking"
+        destructive
+        onCancel={() => setPrompt(null)}
+        onConfirm={(reason) => {
+          setPrompt(null);
+          haptics.impact();
+          cancelMutation.mutate(
+            { id: bookingId, reason },
+            {
+              onSuccess: () => { haptics.success(); navigation.goBack(); },
+              onError: (err) => { haptics.error(); reportError(err); },
+            }
+          );
+        }}
+      />
     </SafeAreaView>
   );
 }

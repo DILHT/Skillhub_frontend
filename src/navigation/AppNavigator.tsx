@@ -23,9 +23,9 @@ import { useAppTheme } from '@/context/ThemeContext';
 import FloatingTabBar from '@/components/navigation/FloatingTabBar';
 
 import HomeScreen from '../screens/home/HomeScreen';
+import NearbyScreen from '../screens/home/NearbyScreen';
 import SearchScreen from '../screens/home/SearchScreen';
 import ServiceDetailScreen from '../screens/home/ServiceDetailScreen';
-import CategoryScreen from '../screens/home/CategoryScreen';
 import ProviderProfileScreen from '../screens/profile/ProviderProfileScreen';
 import BookingScreen from '../screens/booking/BookingScreen';
 import BookingConfirmScreen from '../screens/booking/BookingConfirmScreen';
@@ -35,13 +35,18 @@ import ChatListScreen from '../screens/chat/ChatListScreen';
 import ChatRoomScreen from '../screens/chat/ChatRoomScreen';
 import WalletScreen from '../screens/wallet/WalletScreen';
 import TopUpScreen from '../screens/wallet/TopUpScreen';
+import WithdrawScreen from '../screens/wallet/WithdrawScreen';
 import TransactionHistoryScreen from '../screens/wallet/TransactionHistoryScreen';
+import PaymentRequestsScreen from '../screens/wallet/PaymentRequestsScreen';
 import ProfileScreen from '../screens/profile/ProfileScreen';
 import EditProfileScreen from '../screens/profile/EditProfileScreen';
 import SettingsScreen from '../screens/profile/SettingsScreen';
+import DeleteAccountScreen from '../screens/profile/DeleteAccountScreen';
+import TermsScreen from '../screens/legal/TermsScreen';
 import KYCScreen from '../screens/auth/KYCScreen';
 import NotificationsScreen from '../screens/notifications/NotificationsScreen';
 import ProviderBookingsScreen from '../screens/provider/ProviderBookingsScreen';
+import ProviderHomeScreen from '../screens/provider/ProviderHomeScreen';
 import ProviderBookingDetailScreen from '../screens/provider/ProviderBookingDetailScreen';
 import ProviderServicesScreen from '../screens/provider/ProviderServicesScreen';
 import ProviderServiceFormScreen from '../screens/provider/ProviderServiceFormScreen';
@@ -49,9 +54,9 @@ import ProviderAvailabilityScreen from '../screens/provider/ProviderAvailability
 import { useAuthStore } from '../store/authStore';
 export type HomeStackParamList = {
   Home: undefined;
+  ServiceBrowse: undefined;
   Search: undefined;
   ServiceDetail: { serviceId: string };
-  Category: { categoryId: string; categoryName: string };
   ProviderProfile: { providerId: string };
   Notifications: undefined;
 };
@@ -71,7 +76,9 @@ export type ChatStackParamList = {
 export type WalletStackParamList = {
   Wallet: undefined;
   TopUp: undefined;
+  Withdraw: undefined;
   Transactions: undefined;
+  PaymentRequests: undefined;
 };
 
 export type ProfileStackParamList = {
@@ -79,9 +86,12 @@ export type ProfileStackParamList = {
   EditProfile: undefined;
   Settings: undefined;
   KYC: undefined;
+  DeleteAccount: undefined;
+  Terms: undefined;
 };
 
 export type ProviderStackParamList = {
+  ProviderHome: undefined;
   ProviderBookings: undefined;
   ProviderBookingDetail: { bookingId: string };
   ProviderServices: undefined;
@@ -121,10 +131,12 @@ function HomeStackNavigator() {
   };
   return (
     <HomeStack.Navigator screenOptions={stackOpts}>
-      <HomeStack.Screen name="Home" component={HomeScreen} />
+      {/* Home = NEARBY discovery (provider cards) per the product docs;
+          the service feed stays one tap away as ServiceBrowse. */}
+      <HomeStack.Screen name="Home" component={NearbyScreen} />
+      <HomeStack.Screen name="ServiceBrowse" component={HomeScreen} />
       <HomeStack.Screen name="Search" component={SearchScreen} />
       <HomeStack.Screen name="ServiceDetail" component={ServiceDetailScreen} />
-      <HomeStack.Screen name="Category" component={CategoryScreen} />
       <HomeStack.Screen name="ProviderProfile" component={ProviderProfileScreen} />
       <HomeStack.Screen name="Notifications" component={NotificationsScreen} />
     </HomeStack.Navigator>
@@ -177,7 +189,9 @@ function WalletStackNavigator() {
     <WalletStack.Navigator screenOptions={stackOpts}>
       <WalletStack.Screen name="Wallet" component={WalletScreen} />
       <WalletStack.Screen name="TopUp" component={TopUpScreen} />
+      <WalletStack.Screen name="Withdraw" component={WithdrawScreen} />
       <WalletStack.Screen name="Transactions" component={TransactionHistoryScreen} />
+      <WalletStack.Screen name="PaymentRequests" component={PaymentRequestsScreen} />
     </WalletStack.Navigator>
   );
 }
@@ -196,6 +210,8 @@ function ProfileStackNavigator() {
       <ProfileStack.Screen name="EditProfile" component={EditProfileScreen} />
       <ProfileStack.Screen name="Settings" component={SettingsScreen} />
       <ProfileStack.Screen name="KYC" component={KYCScreen} />
+      <ProfileStack.Screen name="DeleteAccount" component={DeleteAccountScreen} />
+      <ProfileStack.Screen name="Terms" component={TermsScreen} />
     </ProfileStack.Navigator>
   );
 }
@@ -210,6 +226,7 @@ function ProviderStackNavigator() {
   };
   return (
     <ProviderStack.Navigator screenOptions={stackOpts}>
+      <ProviderStack.Screen name="ProviderHome" component={ProviderHomeScreen} />
       <ProviderStack.Screen name="ProviderBookings" component={ProviderBookingsScreen} />
       <ProviderStack.Screen name="ProviderBookingDetail" component={ProviderBookingDetailScreen} />
       <ProviderStack.Screen name="ProviderServices" component={ProviderServicesScreen} />
@@ -222,7 +239,6 @@ function ProviderStackNavigator() {
 const TABS = [
   { name: 'HomeTab',     component: HomeStackNavigator,     label: 'Home',     icon: 'home-outline' as const,       iconFocused: 'home' as const },
   { name: 'BookingsTab', component: BookingStackNavigator,  label: 'Bookings', icon: 'calendar-outline' as const,   iconFocused: 'calendar' as const },
-  { name: 'ChatTab',     component: ChatStackNavigator,     label: 'Chat',     icon: 'chatbubbles-outline' as const, iconFocused: 'chatbubbles' as const },
   { name: 'WalletTab',   component: WalletStackNavigator,   label: 'Wallet',   icon: 'wallet-outline' as const,     iconFocused: 'wallet' as const },
   { name: 'ProviderTab', component: ProviderStackNavigator, label: 'Provider', icon: 'briefcase-outline' as const,  iconFocused: 'briefcase' as const },
   { name: 'ProfileTab',  component: ProfileStackNavigator,  label: 'Profile',  icon: 'person-outline' as const,     iconFocused: 'person' as const },
@@ -233,6 +249,21 @@ const Tab = createBottomTabNavigator();
 export default function AppNavigator() {
   const role = useAuthStore((s) => s.role);
   const isProvider = role === 'provider' || role === 'both';
+  const isProviderOnly = role === 'provider';
+
+  // Role-scoped navigation (product directive): a provider-only account
+  // works entirely inside the Provider hub (bookings, services, availability)
+  // plus wallet/profile; a client never sees provider screens. A 'both'
+  // account keeps everything, since it genuinely operates as both roles.
+  const visibleTabNames: string[] = isProviderOnly
+    ? ['ProviderTab', 'WalletTab', 'ProfileTab']
+    : [
+        'HomeTab',
+        'BookingsTab',
+        'WalletTab',
+        ...(isProvider ? ['ProviderTab'] : []),
+        'ProfileTab',
+      ];
 
   return (
     <Tab.Navigator
@@ -252,12 +283,11 @@ export default function AppNavigator() {
         };
       }}
     >
-      <Tab.Screen name="HomeTab"     component={HomeStackNavigator} />
-      <Tab.Screen name="BookingsTab" component={BookingStackNavigator} />
-      <Tab.Screen name="ChatTab"     component={ChatStackNavigator} />
-      <Tab.Screen name="WalletTab"   component={WalletStackNavigator} />
-      {isProvider ? <Tab.Screen name="ProviderTab" component={ProviderStackNavigator} /> : null}
-      <Tab.Screen name="ProfileTab"  component={ProfileStackNavigator} />
+      {visibleTabNames.map((name) => {
+        const tab = TABS.find((t) => t.name === name)!;
+        const TabStack = tab.component as React.ComponentType;
+        return <Tab.Screen key={tab.name} name={tab.name} component={TabStack} />;
+      })}
     </Tab.Navigator>
   );
 }

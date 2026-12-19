@@ -1,14 +1,13 @@
 import type { TextStyle } from 'react-native';
 
 export const TYPOGRAPHY = {
-    // DEPRECATED — all three keys resolve to the same system face, so any
-    // `fontFamily: TYPOGRAPHY.fontFamily.medium` renders at regular weight.
-    // Kept only so existing imports keep compiling; use `fontWeight` below
-    // for anything that needs to actually look heavier.
+    // Inter — the NEARBY product font (brand guidelines §3). The files are
+    // loaded app-wide in App.tsx; every key maps to a pre-loaded face so
+    // `fontFamily` never requests a font that isn't loaded.
     fontFamily:{
-        regular:'System',
-        medium:'System',
-        bold:'System'
+        regular:'Inter_400Regular',
+        medium:'Inter_500Medium',
+        bold:'Inter_600SemiBold'
     },
 
     // Real weight scale. These are the values that render.

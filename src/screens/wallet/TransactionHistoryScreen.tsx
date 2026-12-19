@@ -95,7 +95,7 @@ export default function TransactionHistoryScreen() {
         refreshControl={
           <RefreshControl
             refreshing={isRefetching}
-            onRefresh={refetch}
+            onRefresh={() => { void refetch(); }}
             tintColor={COLORS.primary}
             colors={[COLORS.primary]}
           />
@@ -124,7 +124,7 @@ export default function TransactionHistoryScreen() {
                 styles.txnAmount,
                 { color: isCredit ? COLORS.success : COLORS.textPrimary },
               ]}>
-                {isCredit ? '+' : '-'} MWK {new Intl.NumberFormat('en-MW').format(item.amount)}
+                {isCredit ? '+' : '-'} NGN {new Intl.NumberFormat('en-NG').format(item.amount)}
               </Text>
             </View>
           );
@@ -133,7 +133,7 @@ export default function TransactionHistoryScreen() {
         ListEmptyComponent={
           !isLoading ? (
             <EmptyState icon="receipt-outline" title="No transactions found" />
-          ) : null
+          ) : undefined
         }
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}

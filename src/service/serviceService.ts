@@ -47,13 +47,20 @@ function transformCategory(raw: any): Category {
 const PRICING_MAP: Record<string, Service['priceUnit']> = {
   fixed: 'fixed',
   hourly: 'hour',
+  hour: 'hour',
   negotiable: 'negotiable',
-  starting_from: 'fixed',
+  starting_from: 'starting_from',
 };
 
 // Backend ServiceDto: id, providerId, skillId, skillName, categoryId,
 // categoryName, title, description, pricingType, basePrice, currency,
 // priceUnit, images[], tags[], isActive, isFeatured, createdAt, updatedAt
+//
+// NOTE (launch blocker follow-up): ServiceDto carries providerId only — the
+// backend needs to enrich it with provider name/rating before cards can show
+// real trust data (escalated to the backend partner). Until then we render
+// EMPTY fallbacks rather than fake values that look like real data
+// ('SkillHub Provider', rating 0 with an icon, verified badge).
 export function transformService(raw: any): Service {
   return {
     id: raw.id,
@@ -70,10 +77,10 @@ export function transformService(raw: any): Service {
     },
     provider: {
         id: raw.providerId ?? '',
-        // Backend ServiceDto embeds provider name in these fields when joined
-        // Falls back to extracting from skillName or using "SkillHub Provider"
-        firstName: raw.providerName?.split(' ')[0] ?? raw.provider?.firstName ?? raw.provider?.user?.firstName ?? 'SkillHub',
-        lastName: raw.providerName?.split(' ').slice(1).join(' ') ?? raw.provider?.lastName ?? raw.provider?.user?.lastName ?? 'Provider',
+        // Render empty rather than invented names — the UI falls back to a
+        // generic "Service provider" label instead of a fake-looking real name.
+        firstName: raw.providerName?.split(' ')[0] ?? raw.provider?.firstName ?? raw.provider?.user?.firstName ?? '',
+        lastName: raw.providerName?.split(' ').slice(1).join(' ') ?? raw.provider?.lastName ?? raw.provider?.user?.lastName ?? '',
         avatar: raw.provider?.avatarUrl ?? raw.provider?.user?.avatarUrl ?? null,
         rating: raw.provider?.averageRating ?? raw.averageRating ?? 0,
         reviewCount: raw.provider?.totalReviews ?? raw.totalReviews ?? 0,
@@ -85,7 +92,7 @@ export function transformService(raw: any): Service {
       },
     price: raw.basePrice ?? raw.minPrice ?? 0,
     priceUnit: PRICING_MAP[raw.pricingType] ?? 'fixed',
-    currency: raw.currency ?? 'MWK',
+    currency: raw.currency ?? 'NGN',
     images: Array.isArray(raw.images) ? raw.images : [],
     rating: 0,
     reviewCount: 0,
@@ -182,6 +189,43 @@ export const serviceService = {
     if (IS_MOCK) { await mockDelay(200); return MOCK_CATEGORIES; }
     const response = await apiClient.get('/skill-categories');
     return Array.isArray(response.data) ? response.data.map(transformCategory) : [];
+  },
+
+  // GET /skill-categories/tree — top-level categories with nested children
+  getCategoriesTree: async (): Promise<any[]> => {
+    const response = await apiClient.get('/skill-categories/tree');
+    const data = response.data as any;
+    return Array.isArray(data) ? data : (data?.categories ?? []);
+  },
+
+  // GET /services/provider/:providerId — a provider's public (active) list,
+  // used by the provider profile screen
+  getServicesByProvider: async (
+    providerId: string,
+    limit = 50
+  ): Promise<Service[]> => {
+    const response = await apiClient.get(`/services/provider/${providerId}`, {
+      params: { limit },
+    });
+    const data = response.data as any;
+    const rawList = data?.services ?? data ?? [];
+    return Array.isArray(rawList) ? rawList.map(transformService) : [];
+  },
+
+  // GET /skills — paginated skill list (?categoryId=&query=&isActive=)
+  // Returns PaginatedSkillsDto { skills, total }.
+  getSkills: async (params?: { categoryId?: string; query?: string; limit?: number; offset?: number }): Promise<{ items: any[]; total: number }> => {
+    const response = await apiClient.get('/skills', {
+      params: { limit: params?.limit ?? 50, offset: params?.offset ?? 0,
+        ...(params?.categoryId ? { categoryId: params.categoryId } : {}),
+        ...(params?.query ? { query: params.query } : {}) },
+    });
+    const data = response.data as any;
+    const items = data?.skills ?? data?.items ?? [];
+    return {
+      items: Array.isArray(items) ? items : [],
+      total: data?.total ?? (Array.isArray(items) ? items.length : 0),
+    };
   },
 
   recordView: async (_serviceId: string): Promise<void> => {},

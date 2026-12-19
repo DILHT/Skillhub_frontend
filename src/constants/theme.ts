@@ -1,50 +1,69 @@
 import { Platform } from 'react-native';
 
+// NEARBY brand tokens — per docs/NEARBY_Frontend_Brand_Guidelines.pdf v1.0:
+//   Navy #111252 (nav, authority) · Purple #4621BC (primary actions)
+//   Lavender #EFEEFC (soft surfaces) · White #FFFFFF
+//   Text #252733 / Secondary #687080 · Border #D9D8E8
+//   Success #168A55 · Warning #B7791F · Error #C62828 · Info #2563EB
+// Fonts: Inter (loaded in App.tsx via @expo-google-fonts/inter).
+
 export const lightColors = {
   // Brand
-  primary: '#2563EB',
-  primaryLight: '#EFF6FF',
-  primaryDark: '#1D4ED8',
+  primary: '#4621BC',
+  primaryLight: '#EFEEFC',
+  primaryDark: '#371890',
+  navy: '#111252',
 
   // Semantic
-  success: '#16A34A',
-  successLight: '#F0FDF4',
-  warning: '#D97706',
-  warningLight: '#FFFBEB',
-  danger: '#DC2626',
-  dangerLight: '#FEF2F2',
-  info: '#0284C7',
-  infoLight: '#F0F9FF',
+  success: '#168A55',
+  successLight: '#EAF6EF',
+  warning: '#B7791F',
+  warningLight: '#FCF3E3',
+  danger: '#C62828',
+  dangerLight: '#FDECEA',
+  info: '#2563EB',
+  infoLight: '#EAF1FD',
 
   // Semantic box colors (error / success feedback boxes)
-  errorBg: '#FEF2F2',
-  errorBorder: '#FECACA',
-  errorText: '#DC2626',
-  successBg: '#F0FDF4',
-  successBorder: '#86EFAC',
-  successText: '#15803D',
-  warningBg: '#FEF3C7',
-  warningBorder: '#FCD34D',
-  warningText: '#92400E',
+  errorBg: '#FDECEA',
+  errorBorder: '#F5B8B0',
+  errorText: '#C62828',
+  successBg: '#EAF6EF',
+  successBorder: '#9BD4B4',
+  successText: '#0F6B40',
+  warningBg: '#FCF3E3',
+  warningBorder: '#EAC98A',
+  warningText: '#8A5A19',
 
-  // Surfaces — pure white and light grey, zero blue tint
-  background: '#F8FAFC',
+  // Surfaces — white and soft lavender
+  background: '#FFFFFF',
   surface: '#FFFFFF',
-  surfaceSecondary: '#F1F5F9',
-  border: '#E2E8F0',
-  divider: '#F1F5F9',
-  inputBackground: '#F8FAFC',
+  surfaceSecondary: '#EFEEFC',
+  border: '#D9D8E8',
+  divider: '#EFEEFC',
+  inputBackground: '#F7F7FB',
 
-  // Text — high contrast dark on white
-  textPrimary: '#0F172A',
-  textSecondary: '#475569',
-  textTertiary: '#94A3B8',
-  textDisabled: '#CBD5E1',
+  // Text — brand text colour scale
+  textPrimary: '#252733',
+  textSecondary: '#687080',
+  textTertiary: '#8F97A8',
+  textDisabled: '#C3C6D4',
   textOnPrimary: '#FFFFFF',
 
-  // Tab bar
-  tabBar: '#FFFFFF',
-  tabBarBorder: '#E2E8F0',
+  // Tab bar — Navy per brand guidelines, purple marks the active action
+  tabBar: '#111252',
+  tabBarBorder: '#111252',
+  onNavyMuted: '#A9ACD6',
+
+  // Floating tab bar — liquid glass surfaces
+  // overlay: translucent fill laid over the BlurView so inactive areas stay
+  //   legible (also the Android fallback layer under reduced blur)
+  // rim: light caught on the glass edge (top of the gradient border ring)
+  // glassBorder: the darker end of the same border ring
+  tabBarGlassOverlay: 'rgba(255,255,255,0.42)',
+  tabBarRim: 'rgba(255,255,255,0.95)',
+  tabBarGlassBorder: 'rgba(17,18,82,0.16)',
+  tabBarGlassShadow: '#111252',
 
   white: '#FFFFFF',
   black: '#000000',
@@ -52,50 +71,58 @@ export const lightColors = {
 };
 
 export const darkColors = {
-  // Brand — slightly lighter blue for dark backgrounds
-  primary: '#3B82F6',
-  primaryLight: '#1E3A8A',
-  primaryDark: '#2563EB',
+  // Brand — purple lifted for dark backgrounds, navy deepened
+  primary: '#7A5CE0',
+  primaryLight: '#262053',
+  primaryDark: '#9D82EE',
+  navy: '#16173D',
 
   // Semantic
-  success: '#22C55E',
-  successLight: '#052E16',
-  warning: '#F59E0B',
-  warningLight: '#1C1400',
-  danger: '#EF4444',
-  dangerLight: '#1F0000',
-  info: '#38BDF8',
-  infoLight: '#0C1A2E',
+  success: '#3D9E70',
+  successLight: '#0E2418',
+  warning: '#D69A3C',
+  warningLight: '#241A08',
+  danger: '#E4575C',
+  dangerLight: '#2A1013',
+  info: '#5C8DF0',
+  infoLight: '#0E1A33',
 
   // Semantic box colors (error / success feedback boxes)
-  errorBg: '#2A1212',
-  errorBorder: '#5C2626',
-  errorText: '#F87171',
-  successBg: '#0F2417',
-  successBorder: '#1E5234',
-  successText: '#4ADE80',
-  warningBg: '#1C1400',
-  warningBorder: '#92400E',
-  warningText: '#F59E0B',
+  errorBg: '#2A1013',
+  errorBorder: '#5C2830',
+  errorText: '#F08488',
+  successBg: '#0E2418',
+  successBorder: '#275940',
+  successText: '#5EC48E',
+  warningBg: '#241A08',
+  warningBorder: '#6E5424',
+  warningText: '#D69A3C',
 
-  // Surfaces — PURE GREY, zero blue tint
-  background: '#111827',
-  surface: '#1F2937',
-  surfaceSecondary: '#374151',
-  border: '#374151',
-  divider: '#1F2937',
-  inputBackground: '#374151',
+  // Surfaces — near-black navy greys
+  background: '#0E0F24',
+  surface: '#181A33',
+  surfaceSecondary: '#232549',
+  border: '#2E3060',
+  divider: '#181A33',
+  inputBackground: '#232549',
 
-  // Text — high contrast on dark grey
-  textPrimary: '#F9FAFB',
-  textSecondary: '#9CA3AF',
-  textTertiary: '#6B7280',
-  textDisabled: '#4B5563',
+  // Text — high contrast on dark navy
+  textPrimary: '#F2F3F8',
+  textSecondary: '#A6ABBD',
+  textTertiary: '#7C8298',
+  textDisabled: '#54586E',
   textOnPrimary: '#FFFFFF',
 
   // Tab bar
-  tabBar: '#1F2937',
-  tabBarBorder: '#374151',
+  tabBar: '#16173D',
+  tabBarBorder: '#16173D',
+  onNavyMuted: '#8E92C9',
+
+  // Floating tab bar — liquid glass surfaces (dark mode: deeper tint, softer rim)
+  tabBarGlassOverlay: 'rgba(14,15,36,0.46)',
+  tabBarRim: 'rgba(255,255,255,0.16)',
+  tabBarGlassBorder: 'rgba(255,255,255,0.10)',
+  tabBarGlassShadow: '#000000',
 
   white: '#FFFFFF',
   black: '#000000',

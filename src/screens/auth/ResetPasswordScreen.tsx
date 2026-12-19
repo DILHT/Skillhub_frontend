@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import {
-  View, Text, TextInput, TouchableOpacity,
+  View, Text, TextInput, TextInputInstance, TouchableOpacity,
   StyleSheet, KeyboardAvoidingView, Platform,
   ScrollView, Alert,
 } from 'react-native';
@@ -57,7 +57,7 @@ export default function ResetPasswordScreen() {
   const [isResending, setIsResending] = useState(false);
   const [resendMessage, setResendMessage] = useState('');
   const [isResendError, setIsResendError] = useState(false);
-  const tokenInputRef = useRef<TextInput>(null);
+  const tokenInputRef = useRef<TextInputInstance | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const { control, handleSubmit, formState: { errors } } = useForm<FormData>({
@@ -223,7 +223,7 @@ export default function ResetPasswordScreen() {
 
           <Button
             label="Reset Password"
-            onPress={handleSubmit(onSubmit)}
+            onPress={() => { handleSubmit(onSubmit)(); }}
             isLoading={isLoading}
             fullWidth size="lg"
             style={styles.submitButton}

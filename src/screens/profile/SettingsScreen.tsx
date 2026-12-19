@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { View, ScrollView, StyleSheet, Switch, Alert, Text } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -29,36 +30,23 @@ export default function SettingsScreen() {
   const setMode = useThemeStore((s) => s.setMode);
 
   const handleDeleteAccount = () => {
-    Alert.alert(
-      'Delete Account',
-      'Are you sure you want to delete your account? This action cannot be undone.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () => {
-            Alert.alert('Request Sent', 'Your account deletion request has been submitted. You will receive a confirmation email.');
-          },
-        },
-      ]
-    );
+    navigation.navigate('DeleteAccount');
   };
 
   const handleforgetpassword = () => {
       Alert.alert(
     'Change Password',
-    'We will send a password reset link to your registered email address.',
+    'We will send a password reset code to your registered email address.',
     [
       { text: 'Cancel', style: 'cancel' },
       {
-        text: 'Send Link',
+        text: 'Send Code',
         onPress: async () => {
           try {
             await authService.forgotPassword(user?.email ?? '');
-            Alert.alert('Email Sent', 'Check your email for the password reset link.');
-          } catch {
-            Alert.alert('Error', 'Could not send reset email. Please try again.');
+            Alert.alert('Code Sent', 'Check your email for the password reset code.');
+          } catch (e: any) {
+            Alert.alert('Error', e?.message ?? 'Could not send the reset code. Please try again.');
           }
         },
       },
@@ -147,19 +135,25 @@ export default function SettingsScreen() {
           <SectionHeader title="Privacy & Legal" variant="overline" />
           <Card padding="none" divided>
             <ListRow
+              icon="sparkles-outline"
+              label="Replay introduction"
+              onPress={async () => {
+                await AsyncStorage.removeItem('hasSeenOnboarding');
+                Alert.alert(
+                  'Introduction reset',
+                  'Close and reopen NEARBY to see the welcome tour again.'
+                );
+              }}
+            />
+            <ListRow
               icon="document-text-outline"
               label="Terms of Service"
-              onPress={() => Alert.alert('Terms of Service', 'Please visit our website to read the full terms.')}
+              onPress={() => navigation.navigate('Terms')}
             />
             <ListRow
               icon="lock-open-outline"
               label="Privacy Policy"
-              onPress={() => Alert.alert('Privacy Policy', 'Please visit our website to read our privacy policy.')}
-            />
-            <ListRow
-              icon="download-outline"
-              label="Export my data"
-              onPress={() => Alert.alert('Data Export', 'Your data export request has been received. You will receive an email within 24 hours.')}
+              onPress={() => Alert.alert('Privacy Policy', 'The full policy will be available at our website. Your data is used to run your account and bookings only.')}
             />
           </Card>
         </View>
@@ -183,7 +177,7 @@ export default function SettingsScreen() {
           </Card>
         </View>
 
-        <Text style={styles.version}>SkillHub v1.0.0</Text>
+        <Text style={styles.version}>NEARBY v1.0.0</Text>
         <View style={{ height: SPACING.xxl }} />
       </ScrollView>
     </SafeAreaView>
